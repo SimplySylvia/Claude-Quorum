@@ -11,6 +11,7 @@ const WRITES: Record<string, readonly string[]> = {
   'quorum-active-task': ['--set', '--clear', '--adopt'],
   'quorum-files': ['record'],
   'quorum-reviews': ['heal'],
+  'quorum-round': ['open', 'gather', 'settle'],
   'quorum-run': ['asked', 'enter', 'escalated', 'leave', 'offered', 'slug', 'stage'],
   'quorum-say': ['step'],
   'quorum-state': ['clear', 'incr', 'init', 'log', 'push', 'set'],

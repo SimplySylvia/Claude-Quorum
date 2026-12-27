@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Do a review round's bookkeeping in three calls, so the session that runs the round makes few. KIND is plan (a round
+# of plan reviewers) or review (a round of code reviewers). The round's folder is .tasks/<slug>/plan-review/round-<N>/
+# or .tasks/<slug>/review/round-<N>/.
+#
+#   quorum-round open KIND [--max M] [--task SLUG]       start the next round, and print what choosing its reviewers takes
+#   quorum-round gather KIND N FILE... [--range BASE..HEAD] [--task SLUG]
+#                                                        the reviewers handed back: wait for their FILEs (names in the
+#                                                        round's folder), check each, and write what the voter reads
+#   quorum-round settle KIND N --cap C [--task SLUG]     the voter handed back: check votes.md, keep C nits, write
+#                                                        survivors.md, and log the round
+#   quorum-round -h | --help                             this help
+#
+# open records the changed files (quorum-files record). plan: adds 1 to plan_rounds and copies plan.md into the round's
+# folder. review: sets round and the status IN_REVIEW, unless the next round is over M and it is no check round
+# (state.md's last_fix is review or blind): then it prints `cap<TAB>M`, changes nothing and exits 3. It prints a line
+# each, tab-separated, leaving out what doesn't apply:
+#   round N                    the round now open
+#   risk, fast, last_fix, small_visible
+#                              state.md's values, those that are set
+#   range BASE..HEAD           review: what this round reads. `range-empty yes` when it changes nothing
+#   no-last-round yes          N > 1 and the last round has no survivors.md: it was interrupted
+#   back FILE                  N > 1: a reviewer's file that raised a finding the last round kept
+#   security yes               review, N > 1: the last round kept a finding with a Security: line
+#   user-changes yes           plan: a line under `## Changes in round N` answers the user
+#   changed PATH               review: a file the range changes
+#
+# gather waits up to 10 seconds in all, then runs quorum-report-check review on each FILE. A file that fails prints
+# `failed<TAB>FILE<TAB>why`, nothing is written, and it exits 1. Otherwise it writes candidates.md, the FILEs in the
+# order given, and for review in-scope.md and out-of-scope.md (quorum-findings scope, run from the working tree). It
+# prints each FILE's status line, then `important N` and `vote yes` or `vote no`. On `vote no` there is no finding to
+# vote on: survivors.md is written, and the voter isn't needed. Run it again with more FILEs when more reviewers join.
+# --range replaces the range open kept, for a review round that reads more than that.
+#
+# settle waits for votes.md as gather does (`failed<TAB>votes.md<TAB>why`, exit 1), unless there was nothing to vote on.
+# That check covers the findings' format too. Then it logs the round in state.md (the counts, the Pattern Categories, what was
+# dropped, the learned rules cited and quorum-files' note), and prints `important N`, a `category NAME` line each, then
+# after a blank line what to show the person: quorum-say's words for the round and the learned-rule rows.
+#
+# Exit codes: 0 done; 1 a report failed, or a helper did (its stderr says why); 2 a usage error; 3 as above.
+# Without --task, the slug comes from quorum-active-task. Bash 3.2 compatible.
+set -euo pipefail
+export LC_ALL=C
+
+usage() { awk 'NR > 1 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "$0"; }
+bad() { echo "quorum-round: $*; see quorum-round --help" >&2; exit 2; }
+fail() { echo "quorum-round: $*" >&2; exit 1; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+TAB=$'\t'
+
+cmd='' kind='' n='' task='' max='' cap='' whole=''
+files=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    --task) [ -n "${2:-}" ] || bad "--task needs a slug"; task=$2; shift 2 ;;
+    --max) max=${2:-}; case $max in ''|*[!0-9]*) bad "--max needs a number" ;; esac; shift 2 ;;
+    --cap) cap=${2:-}; case $cap in ''|*[!0-9]*) bad "--cap needs a number" ;; esac; shift 2 ;;
+    --range) whole=${2:-}; case $whole in ?*..?*) ;; *) bad "--range needs BASE..HEAD" ;; esac; shift 2 ;;
+    -*) bad "unknown option: $1" ;;
+    *) if [ -z "$cmd" ]; then cmd=$1
+       elif [ -z "$kind" ]; then kind=$1
+       elif [ "$cmd" != open ] && [ -z "$n" ]; then n=$1
+       else files+=("$1"); fi
+       shift ;;
+  esac
+done
+case $cmd in open|gather|settle) ;; '') bad "open, gather or settle?" ;; *) bad "unknown command: $cmd" ;; esac
+case $kind in plan|review) ;; *) bad "$cmd needs plan or review" ;; esac
+[ -z "$max" ] || [ "$cmd$kind" = openreview ] || bad "--max goes with open review"
+[ -z "$cap" ] || [ "$cmd" = settle ] || bad "--cap goes with settle"
+[ -z "$whole" ] || [ "$cmd$kind" = gatherreview ] || bad "--range goes with gather review"
+if [ "$cmd" != open ]; then case $n in ''|0*|*[!0-9]*) bad "$cmd needs the round's number" ;; esac; fi
+if [ "$cmd" = gather ]; then
+  [ ${#files[@]} -gt 0 ] || bad "gather needs the reviewers' files"
+  for f in "${files[@]}"; do case $f in */*|.*|candidates.md|in-scope.md|out-of-scope.md|votes.md|survivors.md) bad "not a reviewer's file name: $f" ;; esac; done
+elif [ ${#files[@]} -gt 0 ]; then bad "unexpected: ${files[0]}"; fi
+if [ "$cmd" = settle ] && [ -z "$cap" ]; then bad "settle needs --cap"; fi
+
+[ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 1
+state() { "$HERE/quorum-state" --task "$task" "$@"; }
+path=$(state path) || exit 1
+[ -f "$path" ] || fail "no state.md for $task"
+TASK=${path%/*}
+case $kind in plan) ROUNDS="$TASK/plan-review" ;; review) ROUNDS="$TASK/review" ;; esac
+findings() { "$HERE/quorum-findings" "$@"; }
+
+# check FILE...: wait up to 10 seconds for them all, then print a `failed` line for each that isn't a whole report.
+# Returns 1 when one failed.
+check() {
+  local f why rc=0 tries=0
+  for f in "$@"; do
+    while [ ! -s "$DIR/$f" ] && [ "$tries" -lt 10 ]; do sleep 1; tries=$((tries + 1)); done
+    if ! why=$("$HERE/quorum-report-check" review "$DIR/$f" 2>&1 >/dev/null); then
+      printf 'failed\t%s\t%s\n' "$f" "${why%%$'\n'*}"; rc=1
+    fi
+  done
+  return "$rc"
+}
+
+# found FILE: FILE holds a finding.
+found() { grep -qE '^\[(IMPORTANT|NIT|PRE-EXISTING)\]' "$1"; }
+
+# range: the diff range the open review round reads. A builder's push to round_shas moves it, so open keeps it.
+range() { cat "$DIR/range.txt" 2>/dev/null || fail "round $n has no range: run quorum-round open review first"; }
+
+case $cmd in
+  open)
+    fields=$(state fields risk fast last_fix small_visible)
+    if [ "$kind" = plan ]; then
+      [ -s "$TASK/plan.md" ] || fail "$task has no plan.md"
+      note=$("$HERE/quorum-files" record --task "$task" 2>&1 >/dev/null) || true
+      n=$(state incr plan_rounds)
+    else
+      n=$(state get round); n=$((${n:-0} + 1))
+      case $'\n'"$fields"$'\n' in
+        *$'\n'"last_fix${TAB}review"$'\n'*|*$'\n'"last_fix${TAB}blind"$'\n'*) ;;
+        *) if [ -n "$max" ] && [ "$n" -gt "$max" ]; then printf 'cap\t%s\n' "$max"; exit 3; fi ;;
+      esac
+      base=$(state get base_sha)
+      [ -n "$base" ] || fail "base_sha isn't set (run /quorum:build first)"
+      last=$(state last round_shas 2>/dev/null) || last=$base
+      RANGE="$last..HEAD"
+      changed=$("$HERE/quorum-git" -c core.quotePath=false diff --name-only "$RANGE") || fail "git can't read $RANGE"
+      state set round "$n"; state set status IN_REVIEW
+      note=$("$HERE/quorum-files" record --task "$task" 2>&1 >/dev/null) || true
+    fi
+    DIR="$ROUNDS/round-$n"; mkdir -p "$DIR"
+    rm -f "$DIR/record-note.txt"
+    [ -z "$note" ] || printf '%s\n' "$note" > "$DIR/record-note.txt"
+    printf 'round\t%s\n' "$n"
+    [ -z "$fields" ] || printf '%s\n' "$fields"
+    if [ "$kind" = plan ]; then
+      cp "$TASK/plan.md" "$DIR/plan.md"
+      if awk -v h="## Changes in round $n" '{ sub(/\r$/, ""); sub(/[ \t]+$/, "") } /^## / { f = ($0 == h) }
+        f && /\(answers [^()]*\)$/ { a = $0; sub(/^.*\(answers /, "", a); if (a ~ /(^|[^A-Za-z])user([^A-Za-z]|$)/) hit = 1 }
+        END { exit !hit }' "$TASK/plan.md"; then printf 'user-changes\tyes\n'; fi
+    else
+      printf '%s\n' "$RANGE" > "$DIR/range.txt"
+      printf 'range\t%s\n' "$RANGE"
+      [ -n "$changed" ] || printf 'range-empty\tyes\n'
+    fi
+    if [ "$n" -gt 1 ]; then
+      was="$ROUNDS/round-$((n - 1))"
+      if [ -f "$was/survivors.md" ]; then
+        findings raised-by "$was/survivors.md" "$was/logic.md" "$was/architecture.md" "$was/patterns.md" \
+          "$was/docs.md" "$was/tests.md" "$was/a11y.md" "$was/security.md" | while IFS= read -r f; do printf 'back\t%s\n' "${f##*/}"; done
+        if [ "$kind" = review ] && grep -q '^Security:' "$was/survivors.md"; then printf 'security\tyes\n'; fi
+      else printf 'no-last-round\tyes\n'; fi
+    fi
+    if [ "$kind" = review ] && [ -n "$changed" ]; then printf '%s\n' "$changed" | sed "s/^/changed$TAB/"; fi ;;
+
+  gather)
+    DIR="$ROUNDS/round-$n"
+    [ -z "$whole" ] || printf '%s\n' "$whole" > "$DIR/range.txt"
+    if [ "$kind" = review ]; then RANGE=$(range) || exit 1; fi
+    check "${files[@]}" || exit 1
+    paths=(); for f in "${files[@]}"; do paths+=("$DIR/$f"); printf '%s\t%s\n' "$f" "$(head -n 1 "$DIR/$f" | tr -d '\r')"; done
+    # awk 1, not cat: a saved report may end without a newline.
+    awk 1 "${paths[@]}" > "$DIR/candidates.md"
+    voted="$DIR/candidates.md"
+    if [ "$kind" = review ]; then
+      voted="$DIR/in-scope.md"
+      findings scope "$RANGE" "$DIR/candidates.md" > "$voted" 2> "$DIR/out-of-scope.md" \
+        || fail "quorum-findings scope failed: $(tail -n 1 "$DIR/out-of-scope.md")"
+    fi
+    printf 'important\t%s\n' "$(findings count IMPORTANT "$voted")"
+    rm -f "$DIR/survivors.md"
+    if found "$voted"; then printf 'vote\tyes\n'
+    else findings summary "$voted" > "$DIR/survivors.md"; printf 'vote\tno\n'; fi ;;
+
+  settle)
+    DIR="$ROUNDS/round-$n" dropped=0 title="## Plan round $n"
+    if [ "$kind" = review ]; then RANGE=$(range) || exit 1; title="## Round $n ($RANGE)"; voted="$DIR/in-scope.md"
+    else voted="$DIR/candidates.md"; fi
+    [ -f "$voted" ] || fail "round $n has no ${voted##*/}: run quorum-round gather first"
+    if found "$voted"; then
+      check votes.md || exit 1
+      findings cap "$cap" "$DIR/votes.md" > "$DIR/survivors.md"
+      dropped=$(grep -c '^DROP' "$DIR/votes.md") || true
+    fi
+    categories=$(findings categories "$DIR/survivors.md")
+    rows=''
+    if [ "$kind" = review ]; then
+      if cited=$("$HERE/quorum-learned-rule" cited "$task" --round "$n" 2>&1); then
+        rows=$(printf '%s\n' "$cited" | awk -F '\t' 'NF >= 4 { print "- round " $1 " · " ($2 == "KEEP" ? "kept" : "dropped") " " $4 " · learned rule: " $3 }')
+      else rows="Learned-rule rows unavailable: ${cited%%$'\n'*}"; fi
+    fi
+    {
+      printf '%s\n%s\n' "$title" "$(findings summary "$DIR/survivors.md")"
+      [ -z "$rows" ] || printf '%s\n' "$rows"
+      [ -z "$categories" ] || printf 'Pattern Categories: %s\n' "$(printf '%s\n' "$categories" | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')"
+      if [ "$kind" = review ]; then
+        printf 'Dropped by the voter: %s · out of scope: %s\n' "$dropped" "$(grep -c '^DROP' "$DIR/out-of-scope.md" || true)"
+      fi
+      [ ! -s "$DIR/record-note.txt" ] || cat "$DIR/record-note.txt"
+    } | state log
+    printf 'important\t%s\n' "$(findings count IMPORTANT "$DIR/survivors.md")"
+    [ -z "$categories" ] || printf '%s\n' "$categories" | sed "s/^/category$TAB/"
+    if [ "$kind" = review ]; then
+      printf '\n'
+      "$HERE/quorum-say" --task "$task" round "$n" || true
+      [ -z "$rows" ] || printf '%s\n' "$rows"
+    fi ;;
+esac

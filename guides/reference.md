@@ -1134,6 +1134,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
 | `quorum-risky` | The repo's risky paths: proposes a list, saves the one you approve, and says whether a change touches one ([Small visible changes](how-it-works.md#small-visible-changes)) |
+| `quorum-round` | Opens, gathers and settles a round of plan or code reviewers, so the main session makes three calls a round |
 | `quorum-say` | Prints [what a build says](#what-a-build-says), [what a task says](#what-a-task-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |

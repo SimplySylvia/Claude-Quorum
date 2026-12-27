@@ -71,23 +71,25 @@ fix those before reviewing:
 
 ## 2. Each round
 
-Let N = `quorum-state get round` + 1. When `quorum-state get last_fix` is `review` or `blind`, this round is **the
-check round** of step 5: it runs whatever max_rounds says, with the reviewers step 5 names. Otherwise, if
-N > max_rounds, go to step 5.
+Each round makes three `quorum-round` calls in place of many small ones: `open`, `gather` and `settle`. `quorum-round
+--help` says what every line they print means.
 
-1. `quorum-state set round N` and `quorum-state set status IN_REVIEW`, then `quorum-files record`. If the record
-   prints a line to stderr, add it to the round's log block (sub-step 6).
-   **Still a small change?** When `quorum-state get small_visible` is `true`, run
+1. **Open the round:** `quorum-round open review --max <max_rounds>`. It sets `round` and the status `IN_REVIEW`, records
+   the changed files, and prints the round's number N, its `range` (`RANGE` below), the risk, the changed files, and on
+   N > 1 what the last round kept. On exit 3 (a `cap` line) nothing was opened: go to step 5. A `last_fix` line of
+   `review` or `blind` makes this round **the check round** of step 5: it runs whatever max_rounds says, with the reviewers
+   step 5 names.
+   **Still a small change?** When it printed `small_visible` `true`, run
    `quorum-risky check --since <base_sha>`. On exit 0, go on. On any other exit it isn't a small change after all:
    `quorum-state set risk MEDIUM`, `quorum-state set fast false`, `quorum-state clear small_visible`, then log a block
    `## Not a small change` with what the check printed, and tell the user in one line which risky path it touched. This
    round and every later stage then treat the task as MEDIUM, the blind test included. If rounds have already run, this
    one reviews everything: use `RANGE=<base_sha>..HEAD` and the table's own When rules, as at round 1. With no
    `plan.md`, use the fast path's prompt for every reviewer.
-2. Unless sub-step 1 set it, `RANGE=$(quorum-branch range)`. If `git diff --quiet $RANGE` (nothing new to review) and
-   N > 1, the previous round's findings were not fixed; treat that as a failed round.
-3. **Start the reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
-   `quorum-state get risk`, changed files from `git diff --name-only <RANGE>`:
+2. With a `range-empty` line (nothing new to review) and N > 1, the previous round's findings were not fixed; treat that
+   as a failed round.
+3. **Start the reviewers in one message, in parallel** (they must not see each other or you). The risk tier
+   and the changed files are in what `open` printed:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
@@ -101,20 +103,18 @@ N > max_rounds, go to step 5.
    task:
 
    - **LOW and MEDIUM: two reviewers first.** Start only the Logic & Edge-Case Hunter and, when its own When rule
-     matches the range, the Test Adequacy Hunter, in one message, each with the **Answers** line below. When each
-     file has passed sub-step 4's check, run
-     `awk 1 <the files> | quorum-findings scope <RANGE> 2>/dev/null | quorum-findings count IMPORTANT` in `round-<N>/`,
-     with `<the files>` `logic.md`, and `tests.md` when that hunter ran. At 0, they were the round's only reviewers:
-     go on. At 1 or more, **the full panel comes back**: before any vote, start in one message every other reviewer
-     whose own When rule in the table matches the range, and say in the chat, in one line, that the panel came back
-     and why. Don't tell them what the first ones found.
-   - **HIGH, or a last round that kept a finding with a `Security:` line:** the Logic & Edge-Case Hunter; the Test
-     Adequacy Hunter, when its own When rule matches the new range; and of the other three, only the ones that raised a
-     finding the last round kept, since they're the ones who can say whether the fix answers it. Run
-     `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
-     and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+     matches the range, the Test Adequacy Hunter, in one message, each with the **Answers** line below. When they have
+     handed back, run sub-step 4's `gather` with `logic.md`, and `tests.md` when that hunter ran, and read its
+     `important` line. At 0, they were the round's only reviewers: go on. At 1 or more, **the full panel comes back**:
+     before any vote, start in one message every other reviewer whose own When rule in the table matches the range, and
+     say in the chat, in one line, that the panel came back and why. Don't tell them what the first ones found.
+   - **HIGH, or a last round that kept a finding with a `Security:` line (`open` printed `security`):** the Logic &
+     Edge-Case Hunter; the Test Adequacy Hunter, when its own When rule matches the new range; and of the other three, only
+     the ones that raised a finding the last round kept, since they're the ones who can say whether the fix answers it: each
+     `back` line `open` printed names one's file. Start those whose own When rule also matches the new range. It names none when the last
      round's findings were all the two always-run hunters'.
-   - **`survivors.md` of round N-1 isn't there** (an interrupted run): the table's own When rules, as at round 1.
+   - **A `no-last-round` line** (round N-1 was interrupted, and has no `survivors.md`): the table's own When
+     rules, as at round 1.
 
    The **Answers** line goes at the end of the first bullet's prompt:
 
@@ -141,21 +141,17 @@ N > max_rounds, go to step 5.
    `rd.md`".
 
 4. Report file: `.tasks/<slug>/review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
-   **Every reviewer must reply.** Check each reviewer's file with
-   `quorum-report-check review .tasks/<slug>/review/round-<N>/<file>`. A file that fails didn't happen: start that
-   reviewer once more with the same prompt, as **Reports.** says. If it fails again, stop the loop without
-   converging: `quorum-state set round <N - 1>` (so the next run reviews this round again), `quorum-state log` a
-   block `## Round <N> stopped` naming the reviewer and the line the helper printed, and tell the user. A round never
+   **Every reviewer must reply.** When they have all handed back, run
+   `quorum-round gather review <N> <the files, in the table's order>` (with `--range <RANGE>` when sub-step 1 changed the
+   range). It waits for the files, checks each as `quorum-report-check review .tasks/<slug>/review/round-<N>/<file>` does,
+   and makes `candidates.md` and `in-scope.md` from them. A `failed` line names a file that didn't happen: start that
+   reviewer once more with the same prompt, as **Reports.** says, then `gather` again. If it fails again, stop the loop
+   without converging: `quorum-state set round <N - 1>` (so the next run reviews this round again), `quorum-state log` a
+   block `## Round <N> stopped` naming the reviewer and why the line says it failed, and tell the user. A round never
    converges with a reviewer missing.
-   When all pass, make `candidates.md` in that folder from the saved files with a command, not from the replies:
-   `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
-   newline).
-5. **Scope, then vote.** In `round-<N>/`, `quorum-findings scope <RANGE> candidates.md > in-scope.md 2> out-of-scope.md`
-   drops the findings whose line the range doesn't change (or that sit on a lint-ignore comment, when the range did
-   not add or change that line), each with its reason, before the voter spends time on them. If `in-scope.md` holds
-   no findings, there's nothing to vote on:
-   `quorum-findings summary in-scope.md > survivors.md`, and go to step 6. Otherwise start `quorum:verifier-voter`
-   with:
+5. **Vote.** `gather` has already dropped the findings on lines the range doesn't change, each with its reason in
+   `out-of-scope.md`. When it printed `vote no`, there's nothing to vote on: go to step 6. Otherwise start
+   `quorum:verifier-voter` with:
 
    > Task: `<slug>`. Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`. Read `REVIEW.md` and
    > `.tasks/<slug>/rd.md`, check each finding against the code, and vote. Apply the shared test rule,
@@ -163,22 +159,16 @@ N > max_rounds, go to step 5.
    > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/review/round-<N>/votes.md` (it keeps the `## Dropped` lines, which `/quorum:codify-lesson`
-   reads). Check it with `quorum-report-check review .tasks/<slug>/review/round-<N>/votes.md`; a second failure
-   stops the loop as sub-step 4 does, naming the voter. Then
-   `quorum-findings cap <nit_cap> votes.md > survivors.md`: the kept findings, with only the most confident nits. Run
-   `quorum-findings check survivors.md`; if it fails, ask the voter once to fix the format.
-6. **Log the round:** pipe a short block to `quorum-state log`:
-   `## Round <N> (<RANGE>)`, the `quorum-findings summary` line, the Pattern Categories, the number of `DROP`
-   lines in `votes.md`, and the number of lines in `out-of-scope.md`. Before you pipe the block, run
-   `quorum-learned-rule cited <slug> --round <N>`. Each line it prints,
-   `<round><TAB><KEEP|DROP><TAB><rule><TAB><finding>`, becomes one row after the block's `quorum-findings summary`
-   line: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`. Show what
-   `quorum-say --task <slug> round <N>` prints in the chat, as it is, in place of the voter's hand-back line, and the
-   same rows right under it.
-   When it prints nothing, add no row and no heading. A non-zero exit adds one line,
-   `Learned-rule rows unavailable: <its stderr line>`, to the block and the chat, and the round goes on.
+   reads).
+6. **Settle and log the round:** `quorum-round settle review <N> --cap <nit_cap>`. It checks the votes as
+   `quorum-report-check review .tasks/<slug>/review/round-<N>/votes.md` does, and writes `survivors.md`: the kept findings,
+   with only the most confident nits. It logs the round, with a row for each learned rule the findings cited
+   (`quorum-learned-rule cited <slug> --round <N>`). After a blank line it prints the round in plain words
+   (`quorum-say --task <slug> round <N>`) and the same rows: show that part as it is, in place of the voter's hand-back
+   line. On a `failed` line, start the voter once more, as **Reports.** says, then settle again; a second failure stops the
+   loop as sub-step 4 does, naming the voter.
 7. **Route:**
-   - `quorum-findings count IMPORTANT survivors.md` is 0 → in the check round, first `quorum-state set last_fix
+   - `settle` printed `important` 0 → in the check round, first `quorum-state set last_fix
      <review-done or blind-done>`, for the value it holds. Then `quorum-state set status CONVERGED`, go to step 6.
    - This was the check round → step 5's **Halt**.
    - N >= max_rounds → go to step 5.
