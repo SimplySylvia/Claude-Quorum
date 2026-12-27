@@ -215,27 +215,25 @@ Start `quorum:builder` with:
 
 Report file: `.tasks/<slug>/review/builder.md`, which is `<path>` here. Before each start of the builder (for
 pending findings, in each round, and after a dispute), and before asking it again, run
-`rm -f <path> <path>.from-reply <path>.last-stop` with this path, then run `date +%s` and keep the second it prints,
-then start or ask the builder.
+`quorum-report-check --clear <path>` and keep the second it prints, then start or ask the builder.
 
 The SubagentStop hook makes it pass `verify-completion.sh` before it hands back, and can send it back to work after a
-first report, so the file may hold an earlier report for a moment. When the builder hands back, run
-`quorum-files record` at once (its commits don't depend on the report), and log its commit list with
-`quorum-state log`, plus the line the record printed to stderr, if it printed one. Then check about once a second,
-for up to 10 seconds, until both hold: `<path>.last-stop` exists with a modification second (`stat -c %Y`, else
-`stat -f %m`) no older than the second the builder was started or asked again, and the file's first line equals the
-hand-back's status line (the reply up to its last ` · `, or its first line if it has none). Then run
-`quorum-report-check build .tasks/<slug>/review/builder.md`. A file that never matches, or one that fails the check,
-is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
-check the same way. A second failure stops the loop: `quorum-state log` a block `## Round <N> stopped` naming the
-builder's report and the line the helper printed, and tell the user. If the builder was fixing pending findings
-(section 1), name the block `## Pending findings stopped` instead, since there is no round N yet. If
-`quorum-state get round` is above 0 and the builder committed anything (`git log --oneline <the last round_shas
-entry>..HEAD` prints a line; section 1's step 2 recorded that entry just before the builder started), also run
-`quorum-state clear pending_findings` and name `pending-<n>.md` in the block: otherwise the next run would record its
-commits as reviewed in section 1's step 2, and no reviewer would see them. The next round reviews them instead. At
-round 0 leave `pending_findings` set: nothing was recorded, so round 1 reviews `base_sha..HEAD` with those commits in
-it, and the next run has the builder fix the findings again first.
+first report, so the file may hold an earlier report for a moment. When the builder hands back, run `quorum-files
+record` at once (its commits don't depend on the report), and log its commit list with `quorum-state log`, plus the
+line the record printed to stderr, if it printed one. Then run `quorum-report-check --wait --since <that second> build
+.tasks/<slug>/review/builder.md`. It waits up to 10 seconds for the report of the builder's last stop, checks it, and
+prints its first line, which is the hand-back's status line (the reply up to its last ` · `, or its first line if it
+has none). If it isn't, run it once more. A file that never matches, or one that fails the check, is a failed report:
+ask the same builder again, without starting it anew, to Write its report only, then wait and check the same way. A
+second failure stops the loop: `quorum-state log` a block `## Round <N> stopped` naming the builder's report and the
+line the helper printed, and tell the user. If the builder was fixing pending findings (section 1), name the block `##
+Pending findings stopped` instead, since there is no round N yet. If `quorum-state get round` is above 0 and the
+builder committed anything (`git log --oneline <the last round_shas entry>..HEAD` prints a line; section 1's step 2
+recorded that entry just before the builder started), also run `quorum-state clear pending_findings` and name
+`pending-<n>.md` in the block: otherwise the next run would record its commits as reviewed in section 1's step 2, and
+no reviewer would see them. The next round reviews them instead. At round 0 leave `pending_findings` set: nothing was
+recorded, so round 1 reviews `base_sha..HEAD` with those commits in it, and the next run has the builder fix the
+findings again first.
 
 **Disputes.** If the builder's report lists findings under **Disputed**, follow
 `<plugin root>/skills/review-loop/cases/disputes.md` before the next round.

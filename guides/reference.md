@@ -949,7 +949,8 @@ Each agent Writes its report to its file and hands back one line: the report's s
 stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
 An agent whose run ended with its SubagentHandback call isn't asked, since a block can't resume it: its hand-back is
 saved at once.
-The stage waits up to 10 seconds for the file, then runs [the report check](#report-check) on it.
+The stage waits up to 10 seconds for the file and runs [the report check](#report-check) on it, in one call
+(`quorum-report-check --wait`).
 
 With a ticket, `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section. It maps each criterion to
 requirements or to `left out: <why>`.

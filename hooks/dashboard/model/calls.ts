@@ -67,6 +67,7 @@ function deedOf(words: string[]): Deed | 'aside' | null {
   const [first = '', ...rest] = words
   const name = first.split('/').at(-1) ?? ''
   if (rest.some(w => SHOWN.includes(w))) return null
+  if (name === 'quorum-report-check' && rest[0] === '--clear') return 'saved'
   if (READS.includes(name)) return 'read'
   const writes = WRITES[name]
   if (writes?.some(w => rest.includes(w))) return 'saved'

@@ -9,6 +9,8 @@ test('a command that only keeps Quorum\'s own files folds, and says whether it w
     ['quorum-active-task', 'read'],
     ['quorum-files record && quorum-verify-stamp --check', 'saved'],
     ['quorum-round gather review 2 logic.md tests.md', 'saved'],
+    ['quorum-report-check --clear .tasks/demo/build-report.md', 'saved'],
+    ['quorum-report-check --wait proof .tasks/demo/proof-final.md', 'read'],
     ['cd /repo && quorum-say step 2 --since 1764000000', 'saved'],
     ['quorum-say built; date +%s', 'read'],
     ["rm -f '/repo/.tasks/demo/plan-notes.md' && quorum-state incr review_round", 'saved'],

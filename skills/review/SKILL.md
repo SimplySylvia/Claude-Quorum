@@ -182,19 +182,17 @@ Only when `[IMPORTANT]` findings survive.
    > `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
    > `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md`.
 
-   Report file: `.tasks/<id>/fix-report.md`, which is `<path>` here. Before the start, and before asking it again,
-   run `rm -f <path> <path>.from-reply <path>.last-stop`, then run `date +%s` and keep the second it prints, then
-   start or ask the builder. Its SubagentStop hook can send it back to work after a first report, so the file may
-   hold an earlier report for a moment. When the builder hands back, and the status isn't `ESCALATED` (step 4 deals
-   with that, without the wait or the check), check about once a second, for up to 10 seconds, until both hold:
-   `<path>.last-stop` exists with a modification second (`stat -c %Y`, else `stat -f %m`) no older than the second
-   the builder was started or asked again, and the file's first line equals the hand-back's status line (the reply up
-   to its last ` · `, or its first line if it has none). Then run
-   `quorum-report-check build .tasks/<id>/fix-report.md`. A file that never matches, or one that fails the check,
-   is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
-   check the same way. All of this happens before step 3, while the marker still points the hook at this review. A
-   second failure still goes through step 3, then `quorum-state --task <id> set status INTERRUPTED`, and stops: say
-   which report failed and show the line the helper printed.
+   Report file: `.tasks/<id>/fix-report.md`, which is `<path>` here. Before the start, and before asking it again, run
+   `quorum-report-check --clear <path>` and keep the second it prints, then start or ask the builder. Its SubagentStop
+   hook can send it back to work after a first report, so the file may hold an earlier report for a moment. When the
+   builder hands back, and the status isn't `ESCALATED` (step 4 deals with that, without the wait or the check), run
+   `quorum-report-check --wait --since <that second> build .tasks/<id>/fix-report.md`. It waits up to 10 seconds for
+   the report of the builder's last stop, checks it, and prints its first line, which is the hand-back's status line
+   (the reply up to its last ` · `, or its first line if it has none). If it isn't, run it once more. A file that
+   never matches, or one that fails the check, is a failed report: ask the same builder again, without starting it
+   anew, to Write its report only, then wait and check the same way. All of this happens before step 3, while the
+   marker still points the hook at this review. A second failure still goes through step 3, then `quorum-state --task
+   <id> set status INTERRUPTED`, and stops: say which report failed and show the line the helper printed.
 3. **Always** remove the marker afterwards, even if the builder or its report failed: `rm -f .tasks/.review-fix-active`.
 4. If the status is now `ESCALATED` (the checks failed or timed out `stop_block_limit` times in a row), say so,
    show the last failure, and stop. Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits

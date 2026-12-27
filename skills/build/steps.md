@@ -123,20 +123,18 @@ worktree is not offered (what `start --worktree` printed, or that this host has 
 
 ## 3. Run the builder
 
-**The builder's report.** Each builder start below ends with ``Report file: `.tasks/<slug>/build-report.md` ``,
-which is `<path>` here. Before each builder start, and before asking it again, run
-`rm -f <path> <path>.from-reply <path>.last-stop`, then run `date +%s` and keep the second it prints, then start or
-ask the builder. Its SubagentStop hook can send it back to work after a first report, so the file may hold an earlier
-report for a moment. When the builder hands back, check about once a second, for up to 10 seconds, until both hold:
-`<path>.last-stop` exists with a modification second (`stat -c %Y`, else `stat -f %m`) no older than the second the
-builder was started or asked again, and the file's first line equals the hand-back's status line (the reply up to
-its last ` · `, or its first line if it has none). Then run
-`quorum-report-check build .tasks/<slug>/build-report.md`. A file that never matches, or one that fails the check,
-is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
-check the same way. A second failure stops the build: say which report failed and show the line the helper printed.
-If `quorum-state get status` prints `ESCALATED` after the builder hands back, the Stop hook escalated the task (its
-checks failed or timed out `stop_block_limit` times in a row): stop and say so (a sliced build says which step, as
-below), without the wait or the check.
+**The builder's report.** Each builder start below ends with ``Report file: `.tasks/<slug>/build-report.md` ``, which
+is `<path>` here. Before each builder start, and before asking it again, run `quorum-report-check --clear <path>` and
+keep the second it prints, then start or ask the builder. Its SubagentStop hook can send it back to work after a first
+report, so the file may hold an earlier report for a moment. When the builder hands back, run `quorum-report-check
+--wait --since <that second> build .tasks/<slug>/build-report.md`. It waits up to 10 seconds for the report of the
+builder's last stop, checks it, and prints its first line, which is the hand-back's status line (the reply up to its
+last ` · `, or its first line if it has none). If it isn't, run it once more. A file that never matches, or one that
+fails the check, is a failed report: ask the same builder again, without starting it anew, to Write its report only,
+then wait and check the same way. A second failure stops the build: say which report failed and show the line the
+helper printed. If `quorum-state get status` prints `ESCALATED` after the builder hands back, the Stop hook escalated
+the task (its checks failed or timed out `stop_block_limit` times in a row): stop and say so (a sliced build says
+which step, as below), without the wait or the check.
 
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
