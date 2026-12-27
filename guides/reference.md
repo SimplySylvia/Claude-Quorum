@@ -260,7 +260,8 @@ every tab when all are up. No flags. See [Dashboard](dashboard.md#the-rail-and-t
 | `code-reviewer` | diff · plan · map; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan. Reads a diff through [five detail lenses and a lean lens](#the-reviewers-lenses), and judges tests by [the shared test rule](#the-shared-test-rule) | Map mode: tasks that aren't real slices or wait on the wrong things |
 | `pattern-auditor` | plan · map; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent | Plan and map modes |
 | `docs-auditor` | diff (only when the range changes a docs path) · plan; the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo | Plan mode |
-| `a11y-auditor` | the plan, the diff, or the running app | WCAG 2.2 A and AA, with a list of what needs a human | Plan, diff, and live modes |
+| `a11y-auditor` | the plan or the diff | WCAG 2.2 A and AA, with a list of what needs a human | Plan and diff modes |
+| `a11y-tester` | the running app | WCAG 2.2 A and AA with axe and a keyboard, with a list of what needs a human | |
 | `verifier-voter` | candidate findings on the plan, the code, or a map's tasks; spec or map, `REVIEW.md` | Opens each cited `file:line`; keeps or drops it | |
 | `security-reviewer` | plan · branch diff · map (with a HIGH task); spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks | Plan and map modes |
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source | |
@@ -294,7 +295,7 @@ content does.
 | Kind | Agents | Passes when |
 |---|---|---|
 | `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes. A line that counts fewer of a tag than the file holds is only a miscount: the check rewrites it with the true counts and says so on stderr. One that counts more of a tag fails, since a finding may have lost its tag |
-| `review-live` | `a11y-auditor` in live mode (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
+| `review-live` | `a11y-tester` (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
 | `proof` | `prover` | A first `Proof: <slug> at <sha>` line, a `Result:` line, a table row, and a `Working tree unchanged:` line |
 | `merged-base` | `prover` (the merged-base check) | The first line is `Merged-base check: PASS`, `FAIL` or `NOT CHECKED (<reason>)`, and it is the only such line |
 | `blind` | `blind-user` | `Goal:` first, then `Result: REACHED` or `Result: NOT REACHED`, and the `Blockers:`, `Friction:` and `Steps:` lines |
@@ -933,7 +934,7 @@ Paths are under `.tasks/<slug>/` unless they say otherwise.
 | | `builder` (fixing a round's findings) | `review/builder.md`, its last report; `review/round-<n>/disputed.md` is made from it |
 | | `prover` (LOW) | `proof-final.md` |
 | `blind-test`, the early blind test (before review round 1) | `blind-user`, `friction-triager` | `blind/early-<n>.md`, `blind/early-triage-<n>.md`; `blind/server-early-<n>.log` when the app is a server |
-| `blind-test`, after review | `security-reviewer`, `blind-user`, `a11y-auditor`, `friction-triager` | `blind/security-<n>.md`, `blind-<n>.md`, `a11y-<n>.md`, `triage-<n>.md`; when the blind user is skipped, only `blind/security-skipped.md`, where a security pass is due |
+| `blind-test`, after review | `security-reviewer`, `blind-user`, `a11y-tester`, `friction-triager` | `blind/security-<n>.md`, `blind-<n>.md`, `a11y-<n>.md`, `triage-<n>.md`; when the blind user is skipped, only `blind/security-skipped.md`, where a security pass is due |
 | | `prover` | `proof-final.md` |
 | `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md`; `pr-images/` when the change is visible |
 | | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check); see [the base check](#base-check) |
@@ -1450,7 +1451,7 @@ So a change that only rewords a sentence in an agent or skill file gets no new t
 contract wording. Three such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is
 reworded: the fallback paragraph the five agents that apply the rule hold word for word, the list of the five
 kinds of risky logic below, which `tests.md` and this page must both hold word for word, and the
-[writing rule's](#the-shared-writing-rule) fallback paragraph, which all 15 agents hold word for word. A test for a
+[writing rule's](#the-shared-writing-rule) fallback paragraph, which all 16 agents hold word for word. A test for a
 new parser branch names the change that would make it fail, takes its expected value from the spec, and shows a
 failing run, either before the branch's code exists or by breaking the branch once, quoting the failure and putting
 the line back.
@@ -1540,7 +1541,7 @@ applies the fallback paragraph in its agent file. Rule 9 binds the session that 
 to the user: [Questions to the user](#questions-to-the-user) sums it up.
 
 **The fallback paragraph.** Each of the 15 agent files keeps one short paragraph, the same in all 15, for an agent
-whose prompt names no rule or can't read the file. The test "the 15 agents hold the same writing rule fallback
+whose prompt names no rule or can't read the file. The test "the 16 agents hold the same writing rule fallback
 paragraph" in `tests/skills/steps.bats` fails if one copy differs.
 
 ### Questions to the user

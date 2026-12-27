@@ -7,7 +7,7 @@ answers, so a new task only asks when nothing is remembered or configured:
 | Group | What its agents do | `state.md` key | Agents |
 |---|---|---|---|
 | Deciding | Judge what ships. A weaker model here misses bugs. | `reviewer_model` | `code-reviewer`, `security-reviewer`, `verifier-voter`, `spec-reviewer` as the **Feasibility Critic** |
-| Second opinion | Answer one narrow question against a named rule, a path list or a cited page, for a decider to weigh. | `standard_model` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `source-verifier`, `spec-reviewer` as the **Spec Improver** |
+| Second opinion | Answer one narrow question against a named rule, a path list or a cited page, for a decider to weigh. | `standard_model` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `a11y-tester`, `source-verifier`, `spec-reviewer` as the **Spec Improver** |
 | Worker | Write the code an approved plan or a review's findings describe. Reviewers and the prover check it. | `worker_model` | `builder` |
 | Helper | Summarize and sort what other agents found. | `helper_model` | `friction-triager`, `pr-writer` |
 
@@ -19,7 +19,7 @@ effort when you start one:
 | Effort | Agents |
 |---|---|
 | `high` | `code-reviewer`, `security-reviewer`, `verifier-voter` |
-| `medium` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `source-verifier` |
+| `medium` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `a11y-tester`, `source-verifier` |
 | `low` | `friction-triager`, `pr-writer` |
 | the session's | `builder`, `spec-reviewer`, `researcher`, `planner`, `prover`, `blind-user` |
 

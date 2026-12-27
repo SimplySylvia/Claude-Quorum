@@ -2288,10 +2288,10 @@ test('a conditional reviewer that runs is in the roster and the count before it 
   await endTurn($, 'answer', 'a1')
   expect((await railOn($)).fact).toBe('reviewers 1/3')
 
-  // Before round 1, as while the early blind test's a11y auditor runs, a running agent joins no roster.
+  // Before round 1, as while the early blind test's a11y tester runs, a running agent joins no roster.
   files['.tasks/export-csv/state.md'] = calm('IN_REVIEW').replace('round: 2', 'round: 0')
   await $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
-  await spawnPrompted($, 'a2', 'quorum:a11y-auditor', 'Report file: .tasks/export-csv/blind/a11y-1.md')
+  await spawnPrompted($, 'a2', 'quorum:a11y-tester', 'Report file: .tasks/export-csv/blind/a11y-1.md')
   expect((await railOn($)).fact).toBe('reviewers 0/2')
 })
 
@@ -15151,10 +15151,10 @@ test("a running agent's role picks the word within the stage", async ($, on) => 
     [at('READY'), 'prover', 'proving it'],
     [at('AWAITING-HUMAN'), 'prover', 'proving it'],
     [blindRun1, 'blind-user', 'run 1'],
-    [blindRun1, 'a11y-auditor', 'run 1'],
+    [blindRun1, 'a11y-tester', 'run 1'],
     [blindRun1, 'security-reviewer', 'run 1'],
     [at('BUILDING'), 'blind-user', 'an early try'],
-    [at('BUILDING'), 'a11y-auditor', 'an early try'],
+    [at('BUILDING'), 'a11y-tester', 'an early try'],
     [at('BUILDING'), 'security-reviewer', 'an early try'],
     [at('BLIND-TEST'), 'friction-triager', 'sorting what it found'],
     [at('READY'), 'pr-writer', 'writing the PR'],

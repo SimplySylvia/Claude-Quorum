@@ -194,7 +194,7 @@ skills/review-loop/cases/disputes.md|The builder disputes these kept findings||<
 skills/review-loop/cases/disputes.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|for exploitable vulnerabilities||<plugin root>/skills/pipeline-laws/writing.md
-skills/blind-test/steps.md|Mode: live. Task `<slug>`.||<plugin root>/skills/pipeline-laws/writing.md
+skills/blind-test/steps.md|Check the screens in this goal||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|Sort every||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
 skills/pr-draft/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
@@ -306,7 +306,7 @@ SITES
 
 @test "every agent that edits or runs code names its tools, so it carries none of the user's other tools" {
   # An agent with no tools: line starts with every tool in the user's setup, MCP servers included, and carries their
-  # definitions through each call. The blind user and the a11y auditor keep that: they drive the app with whatever
+  # definitions through each call. The blind user and the a11y tester keep that: they drive the app with whatever
   # browser tools the user has.
   fm() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$REPO_ROOT/agents/$1.md"; }
   [ "$(fm builder | grep '^tools:')" = 'tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill' ]
@@ -316,7 +316,7 @@ SITES
   # Every other agent but the two that need the browser has a list too.
   for f in "$REPO_ROOT"/agents/*.md; do
     a=$(basename "$f" .md)
-    case "$a" in blind-user|a11y-auditor) continue ;; esac
+    case "$a" in blind-user|a11y-tester) continue ;; esac
     fm "$a" | grep -q '^tools: ' || { echo "agents/$a.md has no tools: line"; return 1; }
   done
 }
@@ -350,7 +350,7 @@ SITES
       echo "$f tells the agent to write its report"; return 1
     fi
   done
-  [ "$n" -eq 15 ]
+  [ "$n" -eq 16 ]
   # A blocked builder writes its report again and hands back again.
   grep -qF 'Write the whole report again and hand back again' "$REPO_ROOT/agents/builder.md"
   # The status lines of the agents whose reports had none, and the merged-base line first.
@@ -360,7 +360,7 @@ SITES
   grep -qF 'Facts: <n> facts, <u> unknowns' "$REPO_ROOT/agents/researcher.md"
   tr '\n' ' ' < "$REPO_ROOT/agents/prover.md" | tr -s ' ' | grep -qF 'exactly one `Merged-base check:` line, as its first line'
   # A git failure is noted on the line after the first, so the status line stays first.
-  for a in a11y-auditor code-reviewer docs-auditor friction-triager pattern-auditor pr-writer security-reviewer \
+  for a in a11y-auditor a11y-tester code-reviewer docs-auditor friction-triager pattern-auditor pr-writer security-reviewer \
     spec-reviewer planner; do
     grep -qF 'on the line after' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md doesn't say on the line after"; return 1; }
     ! grep -n 'at the top' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md still says at the top"; return 1; }
@@ -383,7 +383,7 @@ SITES
   done
 }
 
-@test "the 15 agents hold the same writing rule fallback paragraph" {
+@test "the 16 agents hold the same writing rule fallback paragraph" {
   # One paragraph copied on purpose, so one test that the copies match (the shared test rule's rule 2).
   paragraph_of() { awk '/^<!-- writing-rule -->$/ { p = 1; next } /^<!-- \/writing-rule -->$/ { exit } p' "$1"; }
   first=$(paragraph_of "$REPO_ROOT/agents/builder.md"); n=0
@@ -396,7 +396,7 @@ SITES
     [ "$(printf '%s\n' "$p" | grep -oF 'skills/pipeline-laws/writing.md' | wc -l)" -eq 1 ] \
       || { echo "$a's writing rule paragraph doesn't name the rule's path once"; return 1; }
   done
-  [ "$n" -eq 15 ]
+  [ "$n" -eq 16 ]
 }
 
 @test "a planner revising plan.md has it copied aside and compared, not removed" {
