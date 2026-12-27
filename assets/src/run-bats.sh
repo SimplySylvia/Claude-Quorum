@@ -11,9 +11,10 @@
 #
 # --per-file runs each .bats file under the PATHs (files, or folders searched recursively) as its own
 # `bats -T -F tap FILE`, N at a time (default: the CPU count, else 4), without GNU parallel. It prints one line as
-# each file ends, then each failing test's TAP lines in file order, then a summary line, and exits 1 when a file
-# failed or printed no plan, 2 on a usage error, 0 otherwise. Tests in different files run at the same time, so use
-# it only on files that don't share state outside their own temporary folders (this repo's tests/ don't).
+# each file ends, then each failing test's TAP lines in file order and any test's `# retried: ` lines (which say that
+# it tried something again), then a summary line, and exits 1 when a file failed or printed no plan, 2 on a usage
+# error, 0 otherwise. Tests in different files run at the same time, so use it only on files that don't share state
+# outside their own temporary folders (this repo's tests/ don't).
 #
 # --shard K/N (1 <= K <= N) runs only the Kth of N parts of those files, for CI jobs that split the suite between
 # them. Each file weighs its seconds in tests/timings.tsv (in the runner's repo; $QRB_TIMINGS names another), found
@@ -117,13 +118,15 @@ EOF
     tests=$(sed -n 's/^1\.\.\([0-9][0-9]*\)$/\1/p' "$out/$i.tap" | head -n 1)
     failed=$(grep -c '^not ok ' "$out/$i.tap")
     total=$((total + ${tests:-0})); bad=$((bad + failed))
+    # Shown for a passing file too: a test that needed a second try should be seen.
+    grep '^# retried: ' "$out/$i.tap"
     if [ "$rc" != 0 ] || [ -z "$tests" ]; then
       status=1
       echo
       if [ -n "$tests" ]; then echo "== $f (exit $rc, $failed of $tests failed)"
       else echo "== $f (exit $rc, no plan line)"; fi
       if [ -n "$tests" ] && [ "$failed" -gt 0 ]; then
-        awk '/^not ok / { p = 1; print; next } /^(ok|not ok) / { p = 0 } p && /^#/' "$out/$i.tap"
+        awk '/^not ok / { p = 1; print; next } /^(ok|not ok) / { p = 0 } p && /^#/ && !/^# retried: /' "$out/$i.tap"
       else
         cat "$out/$i.tap"
       fi
