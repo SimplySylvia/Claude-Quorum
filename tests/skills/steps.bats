@@ -266,9 +266,9 @@ SITES
   first=$(reports_rule skills/pipeline-laws/shared-rules.md)
   [ -n "$first" ]
   for want in 'Where a step says `Report file: <path>`' \
-    'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
-    'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
-    'about once a second, for up to 10 seconds' 'quorum-report-check <kind> <path>' 'try once more' \
+    'Before you start the agent, and before you ask it again, run `quorum-report-check --clear <path>`' \
+    'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' 'quorum-report-check --clear <path>' \
+    'up to 10 seconds' 'quorum-report-check --wait <kind> <path>' 'try once more' \
     'started again, try 2 of 2' \
     'A second failure stops the step' 'If a reply is not one line holding'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
@@ -288,7 +288,7 @@ SITES
     [ "$rule" -lt "$site" ] || { echo "$f gives the Reports rule after its first use"; return 1; }
   done
   # The builder's report also has its stop stamp removed before each start, so an old stamp can't hide a new Write.
-  grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
+  grep -qF 'quorum-report-check --clear <path>' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
 @test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
@@ -655,6 +655,7 @@ skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
+      || tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check --wait --since <that second> $kind $path" \
       || { echo "$f doesn't run: quorum-report-check $kind $path"; return 1; }
   done <<< "$table"
   for f in $(printf '%s\n' "$table" | cut -d'|' -f1 | sort -u); do
@@ -675,13 +676,13 @@ skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
   for f in skills/build/steps.md skills/review-loop/steps.md skills/review/SKILL.md; do
     # The file's own steps say these, not only its **Reports.** paragraph.
     sites=$(reports_sites "$f" | tr '\n' ' ' | tr -s ' ')
-    for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
+    for want in 'quorum-report-check --clear <path>' 'up to 10 seconds' 'Write its report only'; do
       [[ "$sites" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
     done
     flat=$(tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ')
-    for want in 'no older than the second the builder was started or asked again' \
-      'run `date +%s` and keep the second it prints, then start' \
-      "the file's first line equals the hand-back's status line"; do
+    for want in 'and keep the second it prints, then start' \
+      'quorum-report-check --wait --since <that second> build .tasks/' \
+      "its first line, which is the hand-back's status line"; do
       [[ "$flat" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
     done
     # The stamp is made before the hand-back arrives, so a wait timed from the hand-back could never end. No -F with

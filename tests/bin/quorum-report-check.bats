@@ -552,3 +552,35 @@ MD
   grep -q '42 - Pattern' hyphen.md
   passes review hyphen.md
 }
+
+# Fails if a step could go on with the report of the builder's stop before last, which the stop hook sent back to work.
+@test "--wait --since wants a stop stamp as new as the start, and prints the report's first line" {
+  sleep() { :; }; export -f sleep
+  mkdir -p .tasks/demo; f=.tasks/demo/build-report.md
+  echo 'Built: 1 commits, last abc1234; Not verified: nothing' > "$f"
+  run --separate-stderr check --wait --since 1700000000 build "$f"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"hasn't stopped since it was started"* ]] || return 1
+  : > "$f.last-stop"; touch -t 200101010000 "$f.last-stop"
+  run check --wait --since 1700000000 build "$f"
+  [ "$status" -eq 1 ]
+  touch "$f.last-stop"
+  run --separate-stderr check --wait --since 1700000000 build "$f"
+  [ "$status" -eq 0 ]
+  [ "$output" = 'Built: 1 commits, last abc1234; Not verified: nothing' ]
+}
+
+# Fails if a report from an earlier start is left for the next check to pass, or a file outside .tasks/ can be removed.
+@test "--clear removes a report and its markers, and nothing outside .tasks/" {
+  mkdir -p .tasks/demo; f=.tasks/demo/r.md
+  touch "$f" "$f.from-reply" "$f.last-stop" keep.md
+  run check --clear "$f"
+  [ "$status" -eq 0 ]
+  [[ "$output" =~ ^[0-9]+$ ]] || return 1
+  [ -z "$(ls .tasks/demo)" ]
+  for bad in keep.md .tasks/demo/../../keep.md; do
+    run check --clear "$bad"
+    [ "$status" -eq 2 ]
+  done
+  [ -f keep.md ]
+}
