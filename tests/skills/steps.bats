@@ -80,7 +80,7 @@ stage_text() { cat "$REPO_ROOT/skills/$1/steps.md"; local f; for f in "$REPO_ROO
 
 @test "the steps that ask the user point to the grilling skill" {
   [ -f "$REPO_ROOT/skills/grilling/SKILL.md" ]
-  for f in skills/spec-and-eval/steps.md skills/plan/steps.md skills/map/SKILL.md skills/research/SKILL.md; do
+  for f in skills/spec-and-eval/steps.md skills/plan/cases/approval-call.md skills/map/SKILL.md skills/research/SKILL.md; do
     grep -q 'skills/grilling/SKILL.md' "$REPO_ROOT/$f" || { echo "$f doesn't point to the grilling skill"; return 1; }
   done
 }
@@ -158,8 +158,8 @@ skills/build/steps.md|Build step K of task `<slug>`'s approved plan||<plugin roo
 skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/tests.md
 skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/tests.md
 skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/tests.md
-skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/tests.md
-skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/cases/disputes.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/cases/disputes.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review. Persona: <persona>.||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review. Candidate findings:||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review, `<id>`. Fix the||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
@@ -190,8 +190,8 @@ skills/build/steps.md|every row in `.tasks/<slug>/eval.md` except||<plugin root>
 skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/writing.md
-skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/writing.md
-skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/cases/disputes.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/cases/disputes.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|for exploitable vulnerabilities||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|Mode: live. Task `<slug>`.||<plugin root>/skills/pipeline-laws/writing.md
@@ -231,7 +231,7 @@ skills/build/steps.md|Report file: `.tasks/<slug>/build-report.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/<file>`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/votes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/builder.md`
-skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/disputes.md`
+skills/review-loop/cases/disputes.md|Report file: `.tasks/<slug>/review/round-<N>/disputes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/proof-final.md`
 skills/blind-test/steps.md|Report file: `.tasks/<slug>/blind/security-<run>.md`
 skills/blind-test/steps.md|Report file: `.tasks/<slug>/blind/blind-<run>.md`
@@ -430,8 +430,12 @@ SITES
 
 # Step 6 of the plan steps joined into one line, as the case above joins the plan.html rule; and the part of it from
 # one bold-led paragraph's lead to the next one's (empty when the lead isn't there).
+# Step 6, with the approval call's own file where the step names it.
 plan_step6() {
-  awk '/^## 6\. Approval/{on=1} on' "$REPO_ROOT/skills/plan/steps.md" | tr '\n' ' ' | tr -s ' '
+  awk -v call="$REPO_ROOT/skills/plan/cases/approval-call.md" '
+    /^## 6\. Approval/ { on = 1 } !on { next }
+    /^\*\*The approval call\.\*\*/ { while ((getline line < call) > 0) print line; skip = 1; next }
+    skip && /^$/ { skip = 0 } !skip' "$REPO_ROOT/skills/plan/steps.md" | tr '\n' ' ' | tr -s ' '
 }
 step6_part() {
   local rest="${step6#*"$1"}"
@@ -563,7 +567,7 @@ step6_part() {
   done
   # Step 7 takes the drop list from the saved file, not from a reply.
   grep -qF "sed -n '/^Drop before merging:/,/^---\$/p' .tasks/<slug>/pr.md" "$REPO_ROOT/skills/pr-draft/steps.md"     || { echo "the PR draft doesn't take the drop list from pr.md"; return 1; }
-  grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/steps.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
+  grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/cases/disputes.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
   for f in skills/review-loop/steps.md skills/blind-test/steps.md; do
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
   done
@@ -613,7 +617,7 @@ GONE
 skills/build/steps.md|proof|.tasks/<slug>/proof-build.md
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/<file>
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/votes.md
-skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/disputes.md
+skills/review-loop/cases/disputes.md|review|.tasks/<slug>/review/round-<N>/disputes.md
 skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
 skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/review/SKILL.md|review|.tasks/<id>/run-<N>/<file>
@@ -825,7 +829,7 @@ subsection() {
 }
 
 @test "a later blind run's stop leaves the run uncounted" {
-  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/cases/run-stopped.md" | tr -s ' ')
   for want in 'quorum-state set blind_runs <run - 1>' 'quorum-state set status CONVERGED' '## Blind run <run> stopped'; do
     [[ "$flat" == *"$want"* ]] || { echo "the blind test's stop doesn't say: $want"; return 1; }
   done
@@ -1332,7 +1336,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
 spec-and-eval/steps.md|spec`
 plan/steps.md|plan`
 plan/steps.md|approved`
-plan/steps.md|changing <N>`
+plan/cases/approval-call.md|changing <N>`
 review-loop/steps.md|round <N>`
 review-loop/steps.md|fixed <N>`
 review-loop/steps.md|proven`
@@ -1460,8 +1464,8 @@ ROWS
   for want in 'quorum-learned-rule cited' '--round'; do
     holds "$sub6" "$want" || { echo "sub-step 6 doesn't name: $want"; return 1; }
   done
-  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$f")
-  [ -n "$disputes" ] || { echo "review-loop/steps.md has no **Disputes.** paragraph"; return 1; }
+  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$REPO_ROOT/skills/review-loop/cases/disputes.md")
+  [ -n "$disputes" ] || { echo "review-loop/cases/disputes.md has no **Disputes.** paragraph"; return 1; }
   for want in 'quorum-learned-rule cited' '--disputes'; do
     holds "$disputes" "$want" || { echo "the Disputes paragraph doesn't name: $want"; return 1; }
   done

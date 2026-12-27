@@ -70,6 +70,14 @@ the path), not the file, and take what the step decides on from the file with he
 line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
 and the path in its place.
 
+**Cases with a file of their own.** Each is a file in `<plugin root>/skills/review-loop/cases/`. When its case comes up, read the
+whole file and follow it. Don't read the others.
+
+| When | File |
+|---|---|
+| A round leaves `[IMPORTANT]` findings and no round is left, or `last_fix` is set and its fix isn't checked yet | `round-cap.md` |
+| The builder's report has findings under **Disputed** | `disputes.md` |
+
 ## 0. Preconditions
 
 - Status (`quorum-state get status`) must be `BUILDING` or `IN_REVIEW`. Otherwise say which command comes next
@@ -271,77 +279,14 @@ commits as reviewed in section 1's step 2, and no reviewer would see them. The n
 round 0 leave `pending_findings` set: nothing was recorded, so round 1 reviews `base_sha..HEAD` with those commits in
 it, and the next run has the builder fix the findings again first.
 
-**Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved
-file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<slug>/review/builder.md`. Then start
-`quorum:verifier-voter`, with `reviewer_model`:
-
-> Task: `<slug>`. The builder disputes these kept findings, with evidence: `.tasks/<slug>/review/round-<N>/disputed.md`.
-> Read `REVIEW.md` and `.tasks/<slug>/rd.md`, check each finding and the builder's evidence against the code, and
-> vote KEEP if the finding stands or DROP if the evidence shows it's wrong. Apply the shared test rule,
-> `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
-> `<plugin root>/skills/pipeline-laws/writing.md`.
-
-Report file: `.tasks/<slug>/review/round-<N>/disputes.md`. Check it with
-`quorum-report-check review .tasks/<slug>/review/round-<N>/disputes.md`; a second failure stops the loop as step 2's
-sub-step 4 does, naming the voter. Start the builder once more with the findings it kept ("The voter kept these after
-your dispute: fix them, or say exactly what stops you. Apply the shared test rule,
-`<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
-`<plugin root>/skills/pipeline-laws/writing.md`."); when it hands back, `quorum-files record` again, then wait for its
-report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
-toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
-
-After the `quorum-report-check review ... disputes.md` check passes, run
-`quorum-learned-rule cited <slug> --round <N> --disputes`. Log its rows with the round's dispute count, and show
-them in the chat in the same row format and with the same nothing and non-zero rules as sub-step 6 of step 2, the
-source of the format.
+**Disputes.** If the builder's report lists findings under **Disputed**, follow
+`<plugin root>/skills/review-loop/cases/disputes.md` before the next round.
 
 ## 5. At the round cap
 
 You come here when IMPORTANT findings survive round max_rounds, or when pending findings were just fixed and no round
-is left to review that fix. A task gets one more fix, checked once, before it halts.
-
-**When the task gets it.** All of these hold; otherwise go to **Halt**:
-
-- `<stop_at_limit>` is not `true` (a value that reads as a placeholder is `false`), and the risk is not HIGH;
-- `quorum-state get last_fix` prints nothing: a task gets this fix once;
-- coming from a round, no IMPORTANT finding in its `survivors.md` has a `Security:` line, and
-  `quorum-findings raised-by <survivors.md> <the round's a11y.md>`, when that file is there, prints nothing.
-
-**The last fix.**
-
-1. Coming from a round, `quorum-branch record`. Then `quorum-state set last_fix review`.
-2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
-   `- default: last-fix · from: review · fixing: <n> · saved: 0`, with `<n>` the number of IMPORTANT findings, or of
-   pending findings. Under it, name each finding. Say in the chat, in one line, that you carried on instead of stopping.
-3. Coming from a round, start the builder (step 4) with its `survivors.md`. Pending findings are already fixed.
-4. Go to step 2 for the check round.
-
-**The check round.** It reviews only that fix, in place of the reviewer table and its later-round rule: the Logic &
-Edge-Case Hunter, with the **Answers** line when `last_fix` is `review`; and the docs auditor too when it is `blind`. The
-full panel doesn't come back: an important finding here goes to **Halt**.
-
-If the range is empty because the run was cut off before the builder committed, start the builder first: with round
-N-1's `survivors.md` for `review`, or the newest `review/pending-<n>.md` for `blind`. An empty range after that goes
-to **Halt**.
-
-**Halt.** Line patching has failed. Set `quorum-state set status HALTED`,
-then `quorum-active-task --clear`, and `quorum-state log` a post-mortem, a block starting with the heading
-`## Post-mortem` (later tasks' plans read it, through `quorum-lessons history`):
-
-- **What kept failing:** the Pattern Categories that survived, and the rounds they appeared in.
-- **Why patches didn't converge:** your reading of the root cause (for example a design that can't satisfy two
-  requirements at once).
-- **Two redesign options**, each in this shape, so the stop card and the dashboard can list them:
-
-  ```markdown
-  ### Option 1: <the idea in at most 8 plain words>
-  <what changes, in a sentence or two>
-  - **Risk:** <low, medium or high>
-  - **Adds:** <what it costs, such as `1 step` or `a new plan`>
-  - **Keeps:** <what stays, such as `everything built` or `2 of 4 steps`>
-  ```
-
-Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. Then suggest lessons (step 7).
+is left to review that fix. A task gets one more fix, checked once, before it halts. Follow
+`<plugin root>/skills/review-loop/cases/round-cap.md`: it says when the task gets it, how the check round differs, and how to halt.
 
 ## 6. CONVERGED
 
