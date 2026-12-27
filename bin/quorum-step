@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Do the bookkeeping around each builder of a task's build in two calls, so the session that runs the build makes few.
+#
+#   quorum-step next [--task SLUG]                    before a builder starts: which step it builds, and make room for
+#                                                     its report
+#   quorum-step built [N] --since SECOND [--task SLUG]
+#                                                     it handed back: record step N (left out when one builder builds
+#                                                     the whole plan), then wait for its report and check it
+#   quorum-step -h | --help                           this help
+#
+# next prints a line each, tab-separated:
+#   whole yes                  one builder builds everything: the fast path, or a plan of fewer than 4 steps
+#   done yes                   every step is built: start no builder. Nothing else is printed, and no report is removed
+#   step N, of M               the step to build, and how many the plan has
+#   built 1 2 …                the steps already built, or `none`
+#   mechanical yes             step N copies a named pattern or changes one fully specified file; left out when not
+#   since SECOND               the clock now, for built's --since
+# and, for a step, a blank line and then the step's text (quorum-plan show N). It removes build-report.md and what the
+# hooks left beside it (quorum-report-check --clear).
+#
+# built records the changed files (quorum-files record) and adds N to built_steps, unless it is there already, before it
+# looks at the report: the commit and the checks don't depend on the report, so a report that fails never builds a step
+# again. Then it waits up to 10 seconds for the report of the builder's last stop, no older than SECOND, and checks it
+# (quorum-report-check --wait --since SECOND build). It prints `report<TAB>` and the report's first line, a blank line,
+# and what to show the person: quorum-say's words for step N, and quorum-files' note when it had one.
+# A task the stop hook escalated prints `escalated<TAB>yes`, and N is not added: exit 3.
+# A report that fails prints `failed<TAB>why`: exit 1. Run built again once the builder has written its report again.
+#
+# Exit codes: 0 done; 1 the report failed, or a helper did (its stderr says why); 2 a usage error; 3 as above.
+# Without --task, the slug comes from quorum-active-task. Bash 3.2 compatible.
+set -euo pipefail
+export LC_ALL=C
+
+usage() { awk 'NR > 1 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "$0"; }
+bad() { echo "quorum-step: $*; see quorum-step --help" >&2; exit 2; }
+fail() { echo "quorum-step: $*" >&2; exit 1; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+NL=$'\n'
+
+cmd='' n='' task='' since=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    --task) [ -n "${2:-}" ] || bad "--task needs a slug"; task=$2; shift 2 ;;
+    --since) since=${2:-}; case $since in ''|*[!0-9]*) bad "--since needs a time in seconds" ;; esac; shift 2 ;;
+    -*) bad "unknown option: $1" ;;
+    *) if [ -z "$cmd" ]; then cmd=$1
+       elif [ "$cmd" = built ] && [ -z "$n" ]; then n=$1; case $n in 0*|*[!0-9]*) bad "not a step's number: $n" ;; esac
+       else bad "unexpected: $1"; fi
+       shift ;;
+  esac
+done
+case $cmd in
+  next) [ -z "$since" ] || bad "--since goes with built" ;;
+  built) [ -n "$since" ] || bad "built needs --since" ;;
+  '') bad "next or built?" ;;
+  *) bad "unknown command: $cmd" ;;
+esac
+
+[ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 1
+state() { "$HERE/quorum-state" --task "$task" "$@"; }
+plan() { "$HERE/quorum-plan" --task "$task" "$@"; }
+path=$(state path) || exit 1
+[ -f "$path" ] || fail "no state.md for $task"
+TASK=${path%/*}
+REPORT="$TASK/build-report.md"
+
+case $cmd in
+  next)
+    [ -f "$TASK/plan.md" ] || [ "$(state get fast)" = true ] || fail "$task has no plan.md"
+    if [ -f "$TASK/plan.md" ] && plan sliced; then
+      n=$(plan next) || { printf 'done\tyes\n'; exit 0; }
+      built=$(state get built_steps | tr '\n' ' ')
+      printf 'step\t%s\nof\t%s\nbuilt\t%s\n' "$n" "$(plan steps | wc -l | tr -d ' ')" "${built:-none}" | sed 's/ $//'
+      if plan mechanical "$n"; then printf 'mechanical\tyes\n'; fi
+    else printf 'whole\tyes\n'; fi
+    since=$("$HERE/quorum-report-check" --clear "$REPORT") || exit 1
+    printf 'since\t%s\n' "$since"
+    [ -z "$n" ] || { printf '\n'; plan show "$n"; } ;;
+
+  built)
+    if [ -n "$n" ]; then case $NL$(plan steps)$NL in *"$NL$n$NL"*) ;; *) fail "plan.md has no step $n" ;; esac; fi
+    note=$("$HERE/quorum-files" record --task "$task" 2>&1 >/dev/null) || true
+    if [ "$(state get status)" = ESCALATED ]; then printf 'escalated\tyes\n'; exit 3; fi
+    if [ -n "$n" ]; then case $NL$(state get built_steps)$NL in *"$NL$n$NL"*) ;; *) state push built_steps "$n" ;; esac; fi
+    if ! first=$("$HERE/quorum-report-check" --wait --since "$since" build "$REPORT" 2>&1); then
+      printf 'failed\t%s\n' "${first%%$'\n'*}"; exit 1
+    fi
+    printf 'report\t%s\n\n' "$first"
+    [ -z "$n" ] || "$HERE/quorum-say" --task "$task" step "$n" --since "$since" || true
+    [ -z "$note" ] || printf '%s\n' "$note" ;;
+esac

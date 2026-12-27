@@ -574,6 +574,7 @@ MD
 @test "--clear removes a report and its markers, and nothing outside .tasks/" {
   mkdir -p .tasks/demo; f=.tasks/demo/r.md
   touch "$f" "$f.from-reply" "$f.last-stop" keep.md
+  (cd .tasks/demo && touch votes.md && check --clear votes.md)
   run check --clear "$f"
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^[0-9]+$ ]] || return 1

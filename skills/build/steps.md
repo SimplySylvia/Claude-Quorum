@@ -9,7 +9,7 @@ prints a line on stderr, say that line to the user. Work from the repo root.
 
 **Picking up a sliced build.** If `base_sha` is set and `quorum-state get built_steps` lists any step, an earlier
 build stopped partway: do step 1's **A left-over blind marker.** check, then skip to step 3 and build from
-`quorum-plan next`. The check comes first on this path too: the early blind test starts once every step is built, so
+`quorum-step next`. The check comes first on this path too: the early blind test starts once every step is built, so
 a cut-off one leaves its marker on a task this paragraph picks up.
 
 **Worktree.** If `quorum-state get worktree` prints a path and `quorum-active-task --code` prints another, the
@@ -57,9 +57,8 @@ none (some hosts, such as plugin evals, don't offer it, and their sandbox may no
 agents can't follow the task into a worktree: make none. Say why in one line, say the task builds in this working tree
 instead, and go on below, as for exit 3.
 
-1. Run `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
-   describes a bug fix). It prints the branch,
-   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
+1. Only when you found an `EnterWorktree` tool, run `quorum-branch start <slug> --worktree` (add `--fix` when
+   `quorum-state get bug` is `true`, or `rd.md` describes a bug fix). It prints the branch, then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
    tree but not committed on the branch the worktree starts from: `CLAUDE.md`, `REVIEW.md`, the check script, an
    `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s target (a worktree gets committed files only; a
    file the repo does not have does not block): show what it printed, say the task would build in this working tree
@@ -123,18 +122,30 @@ worktree is not offered (what `start --worktree` printed, or that this host has 
 
 ## 3. Run the builder
 
-**The builder's report.** Each builder start below ends with ``Report file: `.tasks/<slug>/build-report.md` ``, which
-is `<path>` here. Before each builder start, and before asking it again, run `quorum-report-check --clear <path>` and
-keep the second it prints, then start or ask the builder. Its SubagentStop hook can send it back to work after a first
-report, so the file may hold an earlier report for a moment. When the builder hands back, run `quorum-report-check
---wait --since <that second> build .tasks/<slug>/build-report.md`. It waits up to 10 seconds for the report of the
-builder's last stop, checks it, and prints its first line, which is the hand-back's status line (the reply up to its
-last ` · `, or its first line if it has none). If it isn't, run it once more. A file that never matches, or one that
-fails the check, is a failed report: ask the same builder again, without starting it anew, to Write its report only,
-then wait and check the same way. A second failure stops the build: say which report failed and show the line the
-helper printed. If `quorum-state get status` prints `ESCALATED` after the builder hands back, the Stop hook escalated
-the task (its checks failed or timed out `stop_block_limit` times in a row): stop and say so (a sliced build says
-which step, as below), without the wait or the check.
+**The builder's report.** Each builder start below ends with ``Report file: `.tasks/<slug>/build-report.md` ``. Run
+`quorum-step next` before each builder start and keep the second its `since` line prints, then start the builder. It
+makes room for the report. To ask the same builder again, or to start one again after a failed proof, run
+`quorum-report-check --clear .tasks/<slug>/build-report.md` instead, and keep the second it prints, then start or ask
+the builder.
+
+When the builder hands back (one cut off by an error of Claude's service hasn't: **Reports.** says what to do then),
+run `quorum-step built --since <that second>`, with the step's number after `built` when it built one step. It records
+the changed files and the built step, waits up to 10 seconds for the report of the builder's last stop (its
+SubagentStop hook can send it back to work after a first report), checks it as `quorum-report-check build
+.tasks/<slug>/build-report.md` does, and prints:
+
+- a `report` line with the file's first line, which is the hand-back's status line (the reply up to its last ` · `, or
+  its first line if it has none). If it isn't, run it once more. A file that never matches is a failed report.
+- a `failed` line: the report failed. Ask the same builder again, without starting it anew, to Write its report only,
+  then run `quorum-step built` again with the new second. A second failure stops the build: say which report failed
+  and show the line the helper printed.
+- `escalated yes`: the Stop hook escalated the task (its checks failed or timed out `stop_block_limit` times in a
+  row). Stop and say so (a sliced build says which step, as below).
+- after a blank line, what to show the person, if anything.
+
+`quorum-step next` says how to build: `whole yes` is one builder for everything, with the prompt just below; a `step`
+line is **A large plan is built a step at a time.**, further down; `done yes` means every step is built, so go on to
+the proof.
 
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
@@ -157,42 +168,40 @@ On the fast path, use this prompt instead:
 Report file: `.tasks/<slug>/build-report.md`
 
 The builder's SubagentStop hook keeps it working until `.claude/hooks/verify-completion.sh` passes. When it hands
-back, run `quorum-files record`, then wait for its report and check it as **The builder's report** says.
+back, run `quorum-step built` as **The builder's report** says.
 
-**A large plan is built a step at a time.** If `quorum-plan sliced` exits 0 (`plan.md` has 4 or more steps, and
-the task isn't on the fast path), don't start one builder for the whole plan. One agent's context would have to
-hold all of it, and a cut-off build would start again from nothing. Instead, while `quorum-plan next` prints a
-step K (N is the number of `quorum-plan steps`):
+**A large plan is built a step at a time.** When `quorum-step next` prints a `step` line (`plan.md` has 4 or more
+steps, and the task isn't on the fast path), don't start one builder for the whole plan. One agent's context would
+have to hold all of it, and a cut-off build would start again from nothing. Instead, for each step K of N that it
+prints (the `step` and `of` lines):
 
-1. Start `quorum:builder`, with `<mechanical_model>` as its `model` when `quorum-plan mechanical K` exits 0 and
-   that setting is set (empty, or reading as a placeholder, means `worker_model`), with:
+1. Start `quorum:builder`, with `<mechanical_model>` as its `model` when it printed `mechanical yes` and that setting
+   is set (empty, or reading as a placeholder, means `worker_model`), with:
 
    > Build step K of task `<slug>`'s approved plan, and only that step. Read `CLAUDE.md`, `REVIEW.md`,
-   > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get
-   > built_steps`, or "none"> are built and committed; don't redo them, and don't start later steps. Step K:
-   > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
-   > deviation under the plan's `## Deviations`, on a line that starts `- Step K: `. There are no review findings
-   > yet. Apply the shared test rule,
-   > `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
-   > `<plugin root>/skills/pipeline-laws/writing.md`.
+   > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <its `built` line> are built
+   > and committed; don't redo them, and don't start later steps. Step K: <the text it printed after the blank line>.
+   > Leave the repo's checks passing, commit one commit for this step, and note any deviation under the plan's `##
+   > Deviations`, on a line that starts `- Step K: `. There are no review findings yet. Apply the shared test rule,
+   > `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule, `<plugin
+   > root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/build-report.md`
 
-2. When it hands back (its SubagentStop hook has made the checks pass), `quorum-state push built_steps K`, then
-   `quorum-files record`, at once: the commit and the checks don't depend on the report, so a report that fails
-   later never builds step K again. Then wait for its report and check it as **The builder's report** says, run
-   `quorum-say step K --since <the second you kept>`, and show what it prints as it is, in place of the hand-back:
-   it is one line, or a card when the step went off the plan, and it names what the builder didn't verify. When
-   `quorum-files record` printed a line to stderr, show that line under it.
+2. When it hands back (its SubagentStop hook has made the checks pass), run `quorum-step built K --since <the second
+   you kept>` as **The builder's report** says. It records step K as built before it looks at the report, so a report
+   that fails never builds step K again. Show what it prints after the blank line as it is, in place of the hand-back:
+   it is one line, or a card when the step went off the plan, and it names what the builder didn't verify. Then run
+   `quorum-step next`.
 
 If a step can't be finished (the Stop hook escalates the task after failed or timed-out checks), stop and say which
-step. The next `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next`
-prints nothing, every step is built: go on to the proof.
+step. The next `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-step next`
+prints `done yes`, every step is built: go on to the proof.
 
 ## 4. Report
 
 Nothing is said about the build until the prover is done: what it finds goes into the same line. For one builder,
-show the line `quorum-files record` printed to stderr, if it printed one.
+show what `quorum-step built` printed after its blank line, if anything.
 
 Before the prover, run `quorum-overlap branch --card` and show its stdout as printed (its stderr lines are not
 shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With nothing printed,

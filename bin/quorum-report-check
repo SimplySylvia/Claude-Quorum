@@ -125,7 +125,9 @@ for a in "$@"; do
 done
 if [ "${1:-}" = --clear ]; then
   [ $# -eq 2 ] || usage "--clear needs one FILE"
-  case "/$2" in */../*) usage "--clear takes a file under .tasks/, not $2" ;; */.tasks/?*/?*) ;; *) usage "--clear takes a file under .tasks/, not $2" ;; esac
+  # A bare name is a file of the folder this runs in, which may itself be under .tasks/.
+  case $2 in /*|[A-Za-z]:*) at=$2 ;; *) at="$PWD/$2" ;; esac
+  case "/$at" in */../*) usage "--clear takes a file under .tasks/, not $2" ;; */.tasks/?*/?*) ;; *) usage "--clear takes a file under .tasks/, not $2" ;; esac
   rm -f -- "$2" "$2.from-reply" "$2.last-stop" || exit 1
   date +%s; exit 0
 fi
