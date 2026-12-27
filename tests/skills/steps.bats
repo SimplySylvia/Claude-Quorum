@@ -109,7 +109,7 @@ stage_text() { cat "$REPO_ROOT/skills/$1/steps.md"; local f; for f in "$REPO_ROO
   cleanup_repo
 }
 
-# The nine files whose steps have an agent write its report to a file, which hooks/save-report.sh fills from the
+# The nine files whose steps, with skills/pipeline-laws/shared-rules.md, have an agent write its report to a file, which hooks/save-report.sh fills from the
 # agent's reply when the agent doesn't.
 REPORT_FILES="skills/spec-and-eval/steps.md skills/plan/steps.md skills/build/steps.md skills/review-loop/steps.md
 skills/blind-test/steps.md skills/pr-draft/steps.md skills/research/steps.md skills/review/SKILL.md skills/map/SKILL.md"
@@ -262,8 +262,8 @@ SITES
   done
 }
 
-@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then check it" {
-  first=$(reports_rule skills/spec-and-eval/steps.md)
+@test "the shared Reports rule says: remove the file, name it last, wait up to 10 seconds, then check it; the nine files point to it" {
+  first=$(reports_rule skills/pipeline-laws/shared-rules.md)
   [ -n "$first" ]
   for want in 'Where a step says `Report file: <path>`' \
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
@@ -278,8 +278,10 @@ SITES
   for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE" 'a step that names a prompt'"'"'s `Report file:` line means both'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
+  grep -qF '/skills/pipeline-laws/shared-rules.md' "$REPO_ROOT/skills/run/SKILL.md"
   for f in $REPORT_FILES; do
-    [ "$(reports_rule "$f")" = "$first" ] || { echo "$f words the Reports rule differently"; return 1; }
+    [[ "$(reports_rule "$f")" == *'}/skills/pipeline-laws/shared-rules.md'* || "$(reports_rule "$f")" == *'<plugin root>/skills/pipeline-laws/shared-rules.md'* ]] \
+      || { echo "$f doesn't point to the shared rules"; return 1; }
     # The rule comes before the first step that uses it.
     rule=$(grep -n -m1 '^\*\*Reports\.\*\*' "$REPO_ROOT/$f" | cut -d: -f1)
     site=$(grep -n 'Report file: `' "$REPO_ROOT/$f" | grep -v '<path>' | head -1 | cut -d: -f1)
@@ -293,7 +295,7 @@ SITES
   # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
   # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
   run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/cases/notes.md" | tr -s ' ')
-  rule=$(reports_rule skills/review-loop/steps.md)
+  rule=$(reports_rule skills/pipeline-laws/shared-rules.md)
   guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
   for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
     [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/cases/notes.md doesn't name: $want"; return 1; }
@@ -1533,9 +1535,7 @@ ROWS
   for want in 'Agent terminated early due to an API error' 'up to 3 more times' '**A usage limit**' "Don't try again" 'git status --porcelain'; do
     grep -qF -- "$want" "$REPO_ROOT/$f" || { echo "$f doesn't say: $want"; return 1; }
   done
-  for g in build blind-test plan pr-draft research review-loop spec-and-eval; do
-    [[ "$(reports_rule "skills/$g/steps.md")" == *'<plugin root>/skills/pipeline-laws/cut-off.md'* ]] || { echo "$g doesn't name cut-off.md"; return 1; }
-  done
+  [[ "$(reports_rule skills/pipeline-laws/shared-rules.md)" == *'<plugin root>/skills/pipeline-laws/cut-off.md'* ]]
 }
 
 @test "steps: a run passes --keep-going, the stages know it, and the waiting kinds are ones quorum-state takes" {
