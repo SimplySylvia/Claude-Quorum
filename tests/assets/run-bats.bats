@@ -120,6 +120,15 @@ ${output##*$'\n'}" ]
   [ "$(printf '%s\n' "$output" | grep -c '^FAIL ')" -eq 2 ]
 }
 
+@test "run-bats --per-file shows a retried line from a file that passed" {
+  SUITE="$BATS_TEST_TMPDIR/suite"; mkdir -p "$SUITE"
+  printf '%s\n' '@test "one" {' "  echo '# retried: Chrome hung: one' >&3" "  echo '# another line' >&3" '}' > "$SUITE/a.bats"
+  run "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --per-file "$SUITE"
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -c '^# retried: Chrome hung: one$')" -eq 1 ]
+  [[ "$output" != *"another line"* ]]
+}
+
 @test "run-bats --per-file refuses a bad -j, an option it doesn't take, no path, and a path with no .bats file" {
   per_file_fixture
   for args in "-j 0 $SUITE" "-j x $SUITE" "-j" "-T $SUITE" "" "$SUITE/sub/notes.txt"; do
