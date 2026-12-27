@@ -1,10 +1,16 @@
-<!-- Two rules every stage follows. The stages' steps point here, so one copy is read once in a session. Values in angle
+<!-- Three rules every stage follows. The stages' steps point here, so one copy is read once in a session. Values in angle
      brackets are the ones the steps use. -->
 
 # Rules the stages share
 
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
+
+**One call for helpers in a row.** Each Bash call carries the whole conversation, so make few. When a step has you run
+several `quorum-` helpers one after another, and you don't need to read one's output before you write the next, run
+them in one Bash call, joined with `&&`: for example every `quorum-state push pending_findings`, then the
+`quorum-state set status` after them. Keep a call of its own for a helper whose exit code decides what you do next. In
+a task's own worktree, run one command per call, as **Worktree.** says.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, run

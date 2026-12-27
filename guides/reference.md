@@ -1143,6 +1143,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-setup` | What a repo's setup is missing (`status`); prints a CI workflow (`ci`) and the deny rules (`deny`) |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
+| `quorum-step` | Does the bookkeeping before and after each builder, so the main session makes two calls a build step |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
 | `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree, at a scope |

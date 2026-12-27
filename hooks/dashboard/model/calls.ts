@@ -15,6 +15,7 @@ const WRITES: Record<string, readonly string[]> = {
   'quorum-run': ['asked', 'enter', 'escalated', 'leave', 'offered', 'slug', 'stage'],
   'quorum-say': ['step'],
   'quorum-state': ['clear', 'incr', 'init', 'log', 'push', 'set'],
+  'quorum-step': ['built', 'next'],
 }
 // `leftovers --remove` deletes another chat's files, and `sweep` moves tasks to MERGED: both stay on show.
 const SHOWN = ['--remove', 'sweep']

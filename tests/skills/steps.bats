@@ -673,7 +673,12 @@ skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
   build="$REPO_ROOT/skills/build/steps.md"
   [ "$(grep -cE '^ *Report file: `\.tasks/<slug>/build-report\.md`$' "$build")" -eq 3 ] \
     || { echo "skills/build/steps.md doesn't end its three builder prompts with build-report.md"; return 1; }
-  for f in skills/build/steps.md skills/review-loop/steps.md skills/review/SKILL.md; do
+  # The build goes through quorum-step, which clears, waits and checks (tests/bin/quorum-step.bats).
+  flat=$(tr '\n' ' ' < "$build" | tr -s ' ')
+  for want in 'Run `quorum-step next` before each builder start' 'run `quorum-step built --since <that second>`' 'Write its report only'; do
+    [[ "$flat" == *"$want"* ]] || { echo "skills/build/steps.md doesn't say: $want"; return 1; }
+  done
+  for f in skills/review-loop/steps.md skills/review/SKILL.md; do
     # The file's own steps say these, not only its **Reports.** paragraph.
     sites=$(reports_sites "$f" | tr '\n' ' ' | tr -s ' ')
     for want in 'quorum-report-check --clear <path>' 'up to 10 seconds' 'Write its report only'; do
@@ -1091,8 +1096,8 @@ bullet() {
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
   # The build stage says it through the script that reads it, for each step and for the finished build. A stage that
   # shows the hand-back instead would leave the item out or word it its own way.
-  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'`quorum-say step K --since <the second you kept>`, and show what it prints as it is'* ]] \
-    || { echo "skills/build/steps.md: 3. Run the builder doesn't show what quorum-say step prints"; return 1; }
+  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'`quorum-step built K --since <the second you kept>` as **The builder'"'"'s report** says.'*'Show what it prints after the blank line as it is'* ]] \
+    || { echo "skills/build/steps.md: 3. Run the builder doesn't show what quorum-step built prints"; return 1; }
   [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'run `quorum-say built` and show what it prints as it is'* ]] \
     || { echo "skills/build/steps.md: 4. Report doesn't show what quorum-say built prints"; return 1; }
   # A step's own changes are found by how their lines start.
