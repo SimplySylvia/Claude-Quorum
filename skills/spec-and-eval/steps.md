@@ -50,6 +50,11 @@ and the path in its place.
 `<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed choices and spec
 without asking, and say what you chose, except a **HIGH** tier, which step 3 still asks.
 
+`<arguments>` may also contain `--keep-going` (from `/quorum:run`): then take what `--yes` takes below, and write each choice
+down, as `<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**, says. Its table wins where the two differ: a why
+the request doesn't give is asked, and a choice only the user can make waits for them. Where a step says "With `--yes`", it
+means this flag too, apart from those two.
+
 **`--set`'s warning.** Each `quorum-active-task --set <slug>` below can print a stderr line about another session's
 pointer. When it ends `to remove its files: quorum-session leftovers --remove <id>`, show it, and ask the user (with
 AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says) whether to remove
@@ -94,8 +99,8 @@ If `<arguments>` starts with `--redesign`, go to [Redesign](#redesign).
 this session didn't enter a worktree, ask the user to start the new task from the main working tree
 (`quorum-active-task --main`), and stop.
 
-**Resume a cut-off spec.** When `<arguments>` holds exactly one word that isn't a flag, plus any of `--yes` and
-`--models`, and the word names an existing `.tasks/<word>/state.md`, this is the resume form
+**Resume a cut-off spec.** When `<arguments>` holds exactly one word that isn't a flag, plus any of `--yes`,
+`--keep-going` and `--models`, and the word names an existing `.tasks/<word>/state.md`, this is the resume form
 (`/quorum:spec-and-eval <slug>`, and `/quorum:run`'s `<slug> --yes`): the word is the slug. Read its status only with
 `quorum-state --task <word> get status`, which refuses a word that isn't a valid slug; build no path from the word
 before that. Then:
@@ -162,8 +167,8 @@ would change what gets built:
 
 - **Why, first.** If the request doesn't say what problem it solves or who it's for, ask that, in one question
   (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says), before
-  anything else, and wait. The answer shapes the requirements more than any process choice. With `--yes`, infer it
-  from the request and say what you assumed.
+  anything else, and wait. The answer shapes the requirements more than any process choice. With `--yes` typed by the user, infer
+  it from the request and say what you assumed. `--keep-going` alone doesn't: ask.
 - **What it should do**, where the request leaves a real choice open (for example an output format, or how to
   treat untrusted input). Ask these in step 3's call, each as its own question with the option you recommend.
 
@@ -222,7 +227,8 @@ and any other tier, ask nothing, and list the choices you took.
 skill says, for the choices left over past four, for new questions that the answers open (a choice that raises
 another, or an answer too vague to write a requirement from), and for a choice that depends on the tier answer,
 until nothing that changes the requirements is open. Most specs need no second round. Never ask a choice that step
-3 settled again. With `--yes`, take your recommended answers and list them.
+3 settled again. With `--yes`, take your recommended answers and list them. With `--keep-going`,
+a choice only the user can make still waits for them.
 
 **The tiers:**
 
@@ -326,7 +332,9 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    `<plugin root>/skills/pipeline-laws/asking.md` says): the approach (the recommendation first), plus each
    item under the research's **Assumptions to confirm**, each with what you'd assume. A confirmed assumption can
    become a requirement or an edge case; one the user rejects or leaves open never goes into the spec as fact.
-   When the user has answered (deep research's approach question too), append `## Approach` to
+   With `--keep-going`, don't ask: name the file and the recommendation in one line, take the recommended approach and what
+   you'd assume for each item, and write each one down. An assumption taken this way goes into the spec only as one, named
+   as such. When the user has answered, or you took the answers (deep research's approach question too), append `## Approach` to
    `.tasks/<slug>/request.md` with the Edit tool: the approach chosen and each assumption's answer.
 4. **Offer a /clear.** This runs once `## Approach` is in `request.md`: after sub-step 3, after deep research's
    approach answer, and after `--from-research`, so the resume form (step 1) picks the spec up at `rd.md`. With
@@ -419,6 +427,8 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    what you changed, and ask for corrections before going
    on (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
    `quorum-state log` a short block: the two summary lines and what changed.
+   With `--keep-going` and no ticket, don't ask for corrections: show what `quorum-say --task <slug> choices` prints, and go
+   on.
    Whenever `.tasks/<slug>/ticket.md` exists or the run has `--from-ticket`, ask this even under `--yes`
    (a `--redesign` of a ticket task too), showing the ticket's saved summary and each criterion with its mapped
    requirements or `left out: <why>`, as [From a ticket](#from-a-ticket) item 7 says.

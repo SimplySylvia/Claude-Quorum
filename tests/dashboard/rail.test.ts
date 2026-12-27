@@ -75,7 +75,7 @@ test('a run says where it stops next, and only a real stop or a question takes t
   const build = { ...PLANNED, hasBaseSha: true }
   // Between two turns of a run a stage reads as paused or ready, but the run starts it itself.
   expect(words(railAt('BUILDING', { run: true, marks: build }))).toBe('● Build carrying on ✓✓●○○○ Next stop: your review [Hide panel]')
-  expect(railAt('SPECCING', { run: true, agent: 'spec-reviewer' }).fact).toBe('Next stop: approve the plan')
+  expect(railAt('SPECCING', { run: true, agent: 'spec-reviewer' }).fact).toBe('Next stop: your review')
   expect(words(railAt('BUILDING', { run: { isIdle: true }, marks: build }))).toBe('◆ Build your answer ✓✓◆○○○  [Hide panel]')
   expect(words(railAt('BUILDING', { run: { asking: 1 }, marks: build, facts: { isAsking: true } }))).toBe('◆ Build answer below ✓✓◆○○○  [Hide panel]')
   expect(words(railAt('PLANNING', { run: { asking: 1 }, marks: PLANNED, facts: { isAsking: true } }))).toBe('◆ Plan approve it ✓◆○○○○  [Read the plan]')

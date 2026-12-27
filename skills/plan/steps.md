@@ -13,7 +13,8 @@ prints a line on stderr, say that line to the user. Work from the repo root, and
 `quorum-files` (on your PATH) for state, counting, and the task's file list.
 
 `<arguments>` may contain `--yes` (only when the user typed it): then approve a plan with no `[IMPORTANT]` findings
-left without asking, and say so. Don't run git commands that change the working tree, index, or history here.
+left without asking, and say so. It may also contain `--keep-going` (from `/quorum:run`): then approve a LOW or MEDIUM plan
+the same way, as **`--keep-going`** in step 6 says. Don't run git commands that change the working tree, index, or history here.
 
 The plan template is `<plugin root>/skills/plan/templates/plan.md`. Keep each round's files in
 `.tasks/<slug>/plan-review/round-<N>/`.
@@ -67,7 +68,7 @@ status, say what it is and which command comes next (see the `pipeline-laws` ski
 ## 2. Mockup sign-off (UI tasks)
 
 If the status is `DRAFT-AWAITING-VISUAL-SIGNOFF`, ask the user whether they've reviewed
-`.tasks/<slug>/mockup.html` and approve it. Never assume approval.
+`.tasks/<slug>/mockup.html` and approve it. Never assume approval, with `--keep-going` either: it waits, as `mockup`.
 Ask with AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says.
 
 - If they approve: `quorum-state set signoff <today, YYYY-MM-DD>`, then `quorum-state set status PLANNING`.
@@ -209,7 +210,7 @@ On a non-zero exit, show nothing about a forecast (exit 1 means there is not eno
 same when `quorum-plan steps` printed no step. The forecast only informs: the stage goes on, and the approval
 question stays the same. With `--yes` the line is still shown, before the approval is recorded.
 
-**Show.** Run `quorum-say --task <slug> plan` and show what it prints as it is: how the plan's review went, then a card
+**Show.** Run `quorum-say --task <slug> plan` (add `--keep-going` when that flag approves it without a call) and show what it prints as it is: how the plan's review went, then a card
 with the idea, the open Decide lines, the check files that approving unlocks, the forecast, and one line per step. A
 user with no dashboard reads the plan from this. Then name the non-blocking findings, a line each, and say the full plan
 is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last.
@@ -250,6 +251,13 @@ changes a step, it reviews once more (step 4), and goes on without a call only i
 It takes any notes under `## Not read: approved with --yes, <YYYY-MM-DD>` and says so, then approves as
 **Approve** says. Otherwise it makes the approval call exactly as without `--yes`, and `--yes` answers none of its
 questions.
+
+**`--keep-going`.** It works as `--yes` does above, on a LOW or MEDIUM task only, with these differences. Write down the
+approval and each Decide answer it takes, as `<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**, says. Notes
+from the Plan tab are the user's words, so they are never set aside: with at least one, go to **Revise** with them, and come
+back here. In every other case (a HIGH task, an `[IMPORTANT]` finding left, or a file in `## Checks changes`), the approval
+call is made and waits, as `plan`, or as `checks` when only the unlock is open. Where this step says "with `--yes`", it means
+this flag too, on the runs that make no call.
 
 **Earlier grilling round.** Only when step 6 is about to make the approval call (never on a `--yes` run that makes
 none), it first asks every open Decide line in a grilling round (`<plugin root>/skills/grilling/SKILL.md`), as
@@ -314,7 +322,8 @@ options `Revise with them` (go to Revise) and `Drop and approve`. `Drop and appr
 every file it unlocks, with the options `Unlock and approve` and `Revise` (go to Revise); `--yes` never answers it.
 Only then run `quorum-state push unlocked <path>` for each file there,
 `quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`, and show what
-`quorum-say --task <slug> approved` prints, as it is (add `--yes` when `--yes` approved it).
+`quorum-say --task <slug> approved` prints, as it is (add `--yes` when `--yes` approved it, and `--keep-going` when that did, followed by what
+`quorum-say --task <slug> choices` prints).
 
 **Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`, and show what
 `quorum-say --task <slug> changing <N>` prints, with `<N>` the number of notes and free-text answers. Pass each one as

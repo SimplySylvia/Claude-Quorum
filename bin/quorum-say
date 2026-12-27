@@ -8,14 +8,16 @@
 #   quorum-say [--task SLUG] stop KIND [STAGE] [--why TEXT] [--undo COMMAND]
 #                                                       the run stopped: a card with why, what is safe, what is still to
 #                                                       do, and what to do next
-#   quorum-say [--task SLUG] start [--new] [--until STAGE] [--yes] [--offers-clear] [--carried TEXT]
+#   quorum-say [--task SLUG] start [--new] [--until STAGE] [--yes] [--keep-going] [--offers-clear]
+#                    [--carried TEXT]
 #                                                       a run starts or goes on: where it stops for the person
-#   quorum-say [--task SLUG] spec | plan | approved [--yes] | changing N
+#   quorum-say [--task SLUG] spec | plan [--keep-going] | approved [--yes | --keep-going] | changing N
 #                                                       the requirements are written; the plan is ready to approve; it is
 #                                                       approved; it is being changed, with N requests
 #   quorum-say [--task SLUG] round N | fixed N | carried
 #                                                       review round N has voted; its fixes are in; the task went on past
 #                                                       a limit
+#   quorum-say [--task SLUG] choices                    what was decided without asking, with the answers and why
 #   quorum-say [--task SLUG] tried early|last N         a first-time user tried it
 #   quorum-say [--task SLUG] proven | review [--look 'FILE:LINE: WHY']...
 #                                                       the final proof; the person's review, and where to look
@@ -76,7 +78,7 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/task-record.sh
 . "$HERE/../libexec/task-record.sh"
 
-task='' cmd='' step='' since='' kind='' stage='' why='' new=0 until='' auto=0 offers=0 carried='' look='' undo='' a='' b=''
+task='' cmd='' step='' since='' kind='' stage='' why='' new=0 until='' auto=0 going=0 offers=0 carried='' look='' undo='' a='' b=''
 # one: refuses a second message in one call.
 one() { [ -z "$cmd" ] || bad "one message at a time"; }
 while [ $# -gt 0 ]; do
@@ -96,11 +98,12 @@ while [ $# -gt 0 ]; do
       esac ;;
     --new) new=1; shift ;;
     --yes) auto=1; shift ;;
+    --keep-going) going=1; shift ;;
     --offers-clear) offers=1; shift ;;
     --until) until=${2:-}; case $until in spec|plan|build|review|blind|pr) ;; *) bad "--until needs a stage" ;; esac; shift 2 ;;
     --carried) [ -n "${2:-}" ] || bad "--carried needs the settings"; carried=$2; shift 2 ;;
     --look) [ -n "${2:-}" ] || bad "--look needs a place and why"; look="$look${look:+$'\n'}$(printf '%s' "$2" | tr '\r\n' '  ')"; shift 2 ;;
-    start|spec|plan|approved|carried|proven|review) one; cmd=$1; shift ;;
+    start|spec|plan|approved|carried|choices|proven|review) one; cmd=$1; shift ;;
     changing|round|fixed) one; cmd=$1 a=${2:-}; case $a in ''|*[!0-9]*|0*|?????*) bad "$1 needs a number" ;; esac; shift 2 ;;
     tried) one; cmd=tried a=${2:-} b=${3:-}
       case $a in early|last) ;; *) bad "tried needs early or last" ;; esac
@@ -130,7 +133,7 @@ case $since in *[!0-9]*) bad "--since needs a time in seconds, not $since" ;; es
 [ "$cmd" = step ] || [ -z "$since" ] || bad "--since goes with step"
 [ "$cmd" = stop ] || [ "$cmd" = answered ] || [ -z "$why" ] || bad "--why goes with stop"
 [ "$cmd" = stop ] || [ -z "$undo" ] || bad "--undo goes with stop"
-if [ "$cmd" = start ] && [ "$new" = 1 ]; then ts_start '' "$until" "$auto" "$carried" "$offers"; exit 0; fi
+if [ "$cmd" = start ] && [ "$new" = 1 ]; then ts_start '' "$until" "$auto" "$carried" "$offers" "$going"; exit 0; fi
 
 case $cmd in decided|mapped|found|researched|reviewed|setup)
   OS_BIN=$HERE TS_BIN=$HERE
@@ -184,14 +187,15 @@ fi
 OS_BIN=$HERE TS_BIN=$HERE TS_DIR=$DIR TS_ROOT=$ROOT TS_SLUG=$task
 said=1
 case $cmd in
-  start) ts_start "$task" "$until" "$auto" "$carried" "$offers" || said=0 ;;
+  start) ts_start "$task" "$until" "$auto" "$carried" "$offers" "$going" || said=0 ;;
   spec) ts_spec || said=0 ;;
-  plan) ts_plan || said=0 ;;
-  approved) ts_approved "$auto" || said=0 ;;
+  plan) ts_plan "$going" || said=0 ;;
+  approved) ts_approved "$auto" "$going" || said=0 ;;
   changing) ts_changing "$a" || said=0 ;;
   round) ts_round "$a" || said=0 ;;
   fixed) ts_fixed "$a" || said=0 ;;
   carried) ts_carried || said=0 ;;
+  choices) ts_choices || said=0 ;;
   tried) ts_tried "$a" "$b" || said=0 ;;
   proven) ts_proven || said=0 ;;
   review)

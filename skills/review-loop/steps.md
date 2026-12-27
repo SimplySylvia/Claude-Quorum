@@ -211,7 +211,8 @@ N > max_rounds, go to step 5.
    recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
    before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
    routes, or when step 4 stopped the loop.
-   - Run `quorum-run saved <session>`. When it prints a `yes` line, skip this sub-step and run no count.
+   - Run `quorum-run saved <session>`. When it exits 0 and prints no `step` line (a run that keeps going), or prints a `yes`
+     line, skip this sub-step and run no count.
    - Otherwise run `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing
      about it and start round N+1.
    - On exit 0, in a `/quorum:run` session, run `quorum-run offered <session>`. Then end the turn with the offer in

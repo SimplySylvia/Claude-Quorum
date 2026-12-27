@@ -560,7 +560,7 @@ export type RunStage = 'spec' | 'plan' | 'build' | 'review' | 'blind' | 'pr'
 
 // This session's run marker (.tasks/.run-sessions/<session>), as `quorum-run enter` wrote it: the `HH:MM` the run
 // started ('' when line 1 isn't a time), the stage `--until` named ('' for none), and whether `--yes` was given.
-export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean }
+export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean; isStep?: true }
 
 // The command skill (COMMAND_SKILLS) a session last started: its normalized name, its masked arguments ('' for none),
 // when it was written, `n`, the count of record starts (each write that starts a record stores the stored `n` plus 1),
